@@ -120,7 +120,7 @@ export const CARDS: Record<string, CardDef> = {
     flavor: 'Primeiro some o rabo. Depois, o sorriso.',
     troop: { count: 1, hp: 400, damage: 140, speed: SPEED.rapida, range: 0.3, attackInterval: 0.9, radius: 0.4, flying: false, targetsAir: false },
     layerMods: {
-      sonho: { text: 'Sonho: desvia do 1º golpe e salta à frente.', abilities: ['blinkOnFirstHit'] },
+      sonho: { text: 'Sonho: desvia do primeiro golpe e salta à frente.', abilities: ['blinkOnFirstHit'] },
       pesadelo: { text: 'Pesadelo: invisível até atacar.', abilities: ['stealth'] },
     },
   },

@@ -16,8 +16,8 @@ function place(el: HTMLElement, x: number, y: number, w?: number, hgt?: number):
   return el;
 }
 
-const layerName = (c: CardDef) => (c.layer === 'sonho' ? 'Sonho' : c.layer === 'pesadelo' ? 'Pesadelo' : 'Lúcida');
-const kindName = (c: CardDef) => (c.spell ? 'Feitiço' : c.troop?.speed === 0 ? 'Construção' : c.troop?.flying ? 'Tropa voadora' : 'Tropa');
+export const layerName = (c: CardDef) => (c.layer === 'sonho' ? 'Sonho' : c.layer === 'pesadelo' ? 'Pesadelo' : 'Lúcida');
+export const kindName = (c: CardDef) => (c.spell ? 'Feitiço' : c.troop?.speed === 0 ? 'Construção' : c.troop?.flying ? 'Tropa voadora' : 'Tropa');
 
 function speedName(v: number): string {
   if (v >= SPEED.muitoRapida) return 'Muito rápida';
@@ -26,7 +26,7 @@ function speedName(v: number): string {
   return 'Lenta';
 }
 
-function statRows(c: CardDef): [string, string][] {
+export function statRows(c: CardDef): [string, string][] {
   if (c.spell) {
     return [
       ['Custo', `${c.cost} Sono`],
@@ -150,4 +150,49 @@ function makeInteractive(el: HTMLElement): void {
     down = null;
     reset();
   });
+}
+
+/** ficha da carta: o que ela faz, como usar e os números (usada na partida e nos decks) */
+export function cardInfo(card: CardDef, layer?: 'sonho' | 'pesadelo', level = 1): HTMLElement {
+  const mul = 1 + (level - 1) * 0.08;
+  const rows = statRows(card).map(([k, v]) => {
+    let val = v;
+    if (level > 1 && (k === 'Vida' || k === 'Dano')) val = v.replace(/\d+/, (n) => String(Math.round(Number(n) * mul)));
+    return h('div', 'ci-stat', [h('small', '', k), h('b', '', val)]);
+  });
+  const t = card.troop;
+  const target = card.spell
+    ? 'Solte em qualquer lugar do campo'
+    : t?.lampOnly
+      ? 'Ignora tropas e vai direto na Lamparina'
+      : t?.speed === 0
+        ? 'Fica parada defendendo onde você soltar'
+        : t?.flying
+          ? 'Voa por cima das tropas de chão'
+          : t?.targetsAir
+            ? 'Ataca tropas de chão e voadoras'
+            : 'Ataca só tropas de chão';
+  const mod = layer && card.layerMods?.[layer];
+  const lucid = card.layer === 'lucida' && card.layerMods;
+  return h('div', `ci ci-${card.layer}`, [
+    h('div', 'ci-head', [
+      h('div', 'ci-art', [pixelMini(card)]),
+      h('div', 'ci-title', [
+        h('b', '', card.name),
+        h('small', '', `${kindName(card)} · ${layerName(card)}${level > 1 ? ` · Nv ${level}` : ''}`),
+        h('p', '', card.description),
+      ]),
+    ]),
+    lucid
+      ? h('div', 'ci-mods', [
+          ...(['sonho', 'pesadelo'] as const).map((l) =>
+            h('div', `ci-mod ${l} ${layer === l ? 'now' : ''}`, [h('small', '', l === 'sonho' ? 'No Sonho' : 'No Pesadelo'), h('span', '', (card.layerMods![l]?.text ?? '—').replace(/^(Sonho|Pesadelo):\s*/, ''))]),
+          ),
+        ])
+      : mod
+        ? h('div', 'ci-mods', [h('div', 'ci-mod now', [h('span', '', mod.text.replace(/^(Sonho|Pesadelo):\s*/, ''))])])
+        : h('i'),
+    h('div', 'ci-stats', rows),
+    h('div', 'ci-tip', target),
+  ]);
 }

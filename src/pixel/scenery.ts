@@ -585,3 +585,81 @@ export function drawAmbient(g: CanvasRenderingContext2D, layer: Layer, t: number
     }
   }
 }
+
+// ------------------------------------------------------------------
+// laterais: o quarto continua além da cama, para encher telas mais largas que o campo
+// ------------------------------------------------------------------
+
+/** asa lateral do cenário (largura nativa múltipla de 4, para o pontilhado casar com o centro) */
+export function renderWing(layer: Layer, side: 'left' | 'right', w: number): HTMLCanvasElement {
+  const p = new PixelCanvas(w, NH);
+  const night = layer === 'pesadelo';
+  const r = rng((night ? 40 : 20) + (side === 'left' ? 1 : 2) + w);
+  // x global (para o degradê e as estrelas continuarem o centro)
+  const gx = side === 'left' ? -w : NW;
+  p.ox = -gx;
+  p.vgrad(gx, 0, w, NH, night ? [0x07030c, 0x14061c, 0x2a0a26, 0x3d0f2a, 0x24081c] : [0x141036, 0x1f1850, 0x2e2370, 0x45338f, 0x5a44a8]);
+  p.ox = 0;
+  for (let i = 0; i < (w * NH) / 240; i++) {
+    const x = Math.floor(r() * w);
+    const y = Math.floor(r() * NH);
+    p.set(x, y, night ? (r() < 0.5 ? 0x6a3048 : 0xa86080) : r() < 0.6 ? 0xb9aef0 : 0xffffff);
+  }
+  // borda de fora fica mais escura (vinheta)
+  const outer = (x: number) => (side === 'left' ? x : w - 1 - x);
+  for (let y = 0; y < NH; y++)
+    for (let x = 0; x < w; x++) {
+      const t = 1 - outer(x) / Math.max(1, w);
+      if (t * 0.55 > bayer(x, y) + 0.2) p.set(x, y, mix(p.get(x, y)!, night ? 0x050208 : 0x0e0a26, 0.45));
+    }
+  const X = (x: number) => (side === 'left' ? w - 1 - x : x); // x medido a partir da cama
+  if (!night) {
+    // nuvens embaixo, continuando as do centro
+    for (let i = 0; i < w / 10 + 1; i++) p.ball(X(i * 12), NH - 6 + r() * 4, 9 + r() * 4, 7, 0x6a58b8, { soft: true, shine: false });
+    for (let i = 0; i < w / 12 + 1; i++) p.ball(X(i * 14 + 6), NH + 1, 9, 6, 0x9a88e0, { soft: true, shine: false });
+    // nuvenzinhas flutuando
+    for (let i = 0; i < 3; i++) p.ball(X(6 + r() * (w - 10)), 40 + r() * 100, 5 + r() * 4, 2, 0x3a2e80, { soft: true, shine: false });
+    if (w >= 12) {
+      // estrelas de papel penduradas
+      for (let i = 0; i < Math.min(3, Math.floor(w / 10)); i++) {
+        const x = X(5 + i * 9 + Math.floor(r() * 3));
+        const len = 14 + Math.floor(r() * 30);
+        for (let y = 0; y < len; y++) if (y % 2 === 0) p.set(x, y, 0x8a7ad0);
+        p.star(x, len + 2, 3, i % 2 ? 0xffe27a : 0xc8b6ff);
+      }
+      // brinquedos flutuando no sonho
+      const toyX = X(Math.min(w - 8, 8));
+      if (side === 'left') {
+        // foguete de brinquedo
+        p.rect(toyX - 2, 112, 5, 9, 0xeaeaf4).rect(toyX - 1, 110, 3, 2, 0xff6a8a).set(toyX, 109, 0xff6a8a);
+        p.set(toyX, 114, 0x6ab8ff).rect(toyX - 3, 119, 1, 3, 0xff6a8a).rect(toyX + 3, 119, 1, 3, 0xff6a8a);
+        p.set(toyX, 122, 0xffd25a).set(toyX, 123, 0xff8a3a);
+      } else {
+        // balão
+        p.ball(toyX, 100, 4, 5, 0xff8fb6);
+        for (let y = 105; y < 120; y++) p.set(toyX + (y % 4 < 2 ? 0 : 1), y, 0xcfc4f0);
+      }
+    }
+  } else {
+    for (let y = NH - 22; y < NH; y++)
+      for (let x = 0; x < w; x++) {
+        const t = (y - (NH - 22)) / 22;
+        if (t > bayer(x, y)) p.set(x, y, mix(p.get(x, y) ?? 0, 0x4a1438, 0.6));
+      }
+    // olhos no escuro, piscando de leve no desenho estático
+    for (let i = 0; i < Math.max(1, Math.floor(w / 12)); i++) {
+      const x = X(4 + Math.floor(r() * Math.max(1, w - 8)));
+      const y = 30 + Math.floor(r() * 120);
+      p.set(x, y, 0xff3a4a).set(x + 3, y, 0xff3a4a).set(x, y - 1, 0x5a0a14).set(x + 3, y - 1, 0x5a0a14);
+    }
+    if (w >= 12) {
+      cobweb(p, side === 'left' ? 0 : w - 1, 0, side === 'left' ? 1 : -1, 1);
+      // cortina rasgada
+      for (let y = 0; y < 120; y++) {
+        const cw = Math.round(5 + Math.sin(y * 0.15) * 2 + (y > 90 ? (y - 90) * -0.15 : 0));
+        for (let x = 0; x < cw; x++) p.set(side === 'left' ? x : w - 1 - x, y, x % 3 === 0 ? 0x2a0a1e : 0x3a1028);
+      }
+    }
+  }
+  return p.toCanvas();
+}

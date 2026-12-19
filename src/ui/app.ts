@@ -29,7 +29,7 @@ import type { BattleResult } from './battleScreen';
 import { h } from './dom';
 import { IslandView, type IslandLabel } from './island';
 import { guardianPreview, lookEditor } from './onboarding';
-import { pixelCard, pixelMini } from './pixelCard';
+import { cardInfo, pixelCard, pixelMini } from './pixelCard';
 
 export type Tab = 'loja' | 'cartas' | 'jogar' | 'missoes' | 'perfil';
 
@@ -513,6 +513,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
   let cardsSub: 'decks' | 'colecao' = 'decks';
   let deckLayer: Layer = 'sonho';
   let picking: string | null = null;
+  let inspecting: string | null = null;
 
   function cardsPage(): void {
     const subDecks = h('button', `sub ${cardsSub === 'decks' ? 'on' : ''}`, 'Decks');
@@ -541,6 +542,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       b.addEventListener('click', () => {
         deckLayer = l;
         picking = null;
+        inspecting = null;
         cardsPage();
       });
       return b;
@@ -548,7 +550,11 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     const slots = deck.map((id, i) => {
       const el = h('button', `deck-slot ${picking ? 'pick' : ''}`, [pixelMini(CARDS[id]), levelBadge(id)]);
       el.addEventListener('click', () => {
-        if (!picking) return toast('Escolha uma carta lá embaixo para trocar');
+        if (!picking) {
+          inspecting = inspecting === id ? null : id;
+          cardsPage();
+          return;
+        }
         deck[i] = picking;
         picking = null;
         save();
@@ -571,6 +577,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
         if (inThis) return toast('Já está neste deck');
         if (inOther) return toast(`${c.name} está no deck do ${LAYER_NAME[other]}. Tire de lá primeiro.`);
         picking = picking === c.id ? null : c.id;
+        inspecting = picking;
         cardsPage();
       });
       return el;
@@ -582,7 +589,10 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
         h('div', 'deck-info', [h('span', '', `Custo médio ${avg.toFixed(1)}`), problem ? h('span', 'warn', problem) : h('span', 'ok', 'Deck pronto')]),
         h('div', 'deck-grid', slots),
       ]),
-      h('p', 'hint', picking ? `Toque no lugar do deck onde ${CARDS[picking].name} vai entrar` : 'Toque numa carta abaixo e depois no lugar do deck. Lúcidas cabem em qualquer deck, mas só em um.'),
+      inspecting
+        ? h('div', 'pp deck-info-card', [cardInfo(CARDS[inspecting], deckLayer, s.cards[inspecting].level)])
+        : h('i'),
+      h('p', 'hint', picking ? `Toque no lugar do deck onde ${CARDS[picking].name} vai entrar` : 'Toque numa carta para ver o que ela faz. Para trocar: toque numa carta abaixo e depois no lugar do deck.'),
       h('div', 'pool-grid', pool),
     ]);
   }

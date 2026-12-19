@@ -568,3 +568,42 @@
 .onb-sheep { z-index: 1; }
 .onb-cloud { z-index: 3; }
 @keyframes sheep-hop { 0% { left: -70px; transform: translateY(0); } 45% { transform: translateY(0); } 50% { transform: translateY(-10px); } 55% { transform: translateY(0); } 100% { left: 330px; } }
+
+/* =================================================================
+   PARTIDA: mão em largura total + ficha da carta
+   ================================================================= */
+.b-hand-row { width: 100%; max-width: 560px; justify-content: center; gap: 6px; padding: 0 8px; }
+.b-fan { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; justify-items: center; padding: calc(var(--hand-s) * 8px) 0 0; }
+.b-slot { margin-left: 0; }
+.b-slot.inspect .pmini { outline: 3px solid #ffd54a; outline-offset: 2px; }
+.b-slot.inspect { transform: translateY(calc(var(--hand-s) * -8px)) rotate(0deg); z-index: 10 !important; }
+.b-pile { cursor: pointer; }
+
+.b-info {
+  position: absolute; z-index: 6; left: 50%; bottom: 10px; width: min(calc(100% - 20px), 440px); translate: -50% 12px;
+  opacity: 0; pointer-events: none; transition: opacity 0.15s, translate 0.15s;
+  display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 8px;
+  border: 3px solid transparent; border-image: var(--f-quilt) 6 fill / 18px round; filter: drop-shadow(0 6px 0 rgba(8, 5, 20, 0.6));
+}
+.b-info.show { opacity: 1; translate: -50% 0; pointer-events: auto; }
+.b-info-close { text-align: center; font-size: 13px; color: #8a7ad0; }
+.ci { display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.ci-head { display: flex; gap: 10px; align-items: flex-start; }
+.ci-art .pmini { --m: 1.25; }
+.ci-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ci-title b { font-size: 22px; line-height: 1; text-shadow: 0 2px 0 var(--ink); }
+.ci-title small { font-size: 14px; color: #c9b8f5; }
+.ci-title p { margin: 2px 0 0; font-size: 16px; line-height: 1.1; color: #f4efff; }
+.ci-mods { display: flex; flex-direction: column; gap: 4px; }
+.ci-mod { display: flex; gap: 6px; align-items: baseline; padding: 4px 8px 5px; font-size: 15px; line-height: 1.1; background: #1a1240; border: 2px solid var(--ink); opacity: 0.6; }
+.ci-mod.now { opacity: 1; background: #3a2a10; border-color: #ffc93c; }
+.ci-mod small { flex: none; font-size: 13px; color: #ffd54a; }
+.ci-mod.pesadelo small { color: #ff9fb0; }
+.ci-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.ci-stat { display: flex; flex-direction: column; align-items: center; padding: 3px 2px 4px; background: #0c0820; border: 2px solid var(--ink); text-align: center; }
+.ci-stat small { font-size: 12px; color: #a99fcf; line-height: 1; }
+.ci-stat b { font-size: 15px; line-height: 1.1; }
+.ci-tip { font-size: 15px; color: #7dffb0; text-align: center; }
+.deck-info-card { margin: 12px 0 4px; padding: 10px 12px; }
+.b-wing { position: absolute; image-rendering: pixelated; pointer-events: none; transition: opacity 0.8s; }
+.b-stage.wing-swap .b-wing { opacity: 0; }

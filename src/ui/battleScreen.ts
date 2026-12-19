@@ -1,12 +1,12 @@
 import { getArena } from '../data/arenas';
 import { BattleCanvas, type DragPreview } from '../pixel/battleCanvas';
-import { NH, NW } from '../pixel/scenery';
+import { NH, NW, renderWing } from '../pixel/scenery';
 import { Bot, DIFFICULTIES } from '../sim/bot';
 import { HAND_SIZE, KO_BONUS, LAMP_HP } from '../sim/constants';
 import { Match, type Decks, type RoundResult } from '../sim/match';
 import type { Layer, Winner } from '../sim/types';
 import { h } from './dom';
-import { pixelMini } from './pixelCard';
+import { cardInfo, pixelMini } from './pixelCard';
 import { SheepMeter } from '../pixel/sheepMeter';
 
 const STEP = 1 / 30;
@@ -62,7 +62,36 @@ export function startBattle(
   const labels = h('div', 'b-labels');
   const board = h('div', 'b-board', [view.canvas, labels]);
   const banner = h('div', 'b-banner');
-  const stage = h('div', 'b-stage', [board, banner]);
+  // laterais do cenário: o quarto continua até a borda da tela
+  const wingL = h('canvas', 'b-wing left');
+  const wingR = h('canvas', 'b-wing right');
+  const stage = h('div', 'b-stage', [wingL, wingR, board, banner]);
+  let wingKey = '';
+  function drawWings(force = false): void {
+    const w = stage.clientWidth;
+    const hh = stage.clientHeight;
+    const side = Math.max(0, (w - NW * scale) / 2);
+    const nw = Math.ceil(side / scale / 4) * 4;
+    const key = `${battle.layer}|${nw}|${scale}`;
+    if (!force && key === wingKey) return;
+    wingKey = key;
+    const top = (hh - NH * scale) / 2;
+    for (const [cv, sd] of [[wingL, 'left'], [wingR, 'right']] as const) {
+      if (nw <= 0) {
+        cv.style.display = 'none';
+        continue;
+      }
+      const img = renderWing(battle.layer, sd, nw);
+      cv.width = img.width;
+      cv.height = img.height;
+      cv.getContext('2d')!.drawImage(img, 0, 0);
+      cv.style.display = 'block';
+      cv.style.width = `${nw * scale}px`;
+      cv.style.height = `${NH * scale}px`;
+      cv.style.top = `${top}px`;
+      cv.style[sd === 'left' ? 'right' : 'left'] = `${(w + NW * scale) / 2}px`;
+    }
+  }
 
   // Sono: carneirinhos pulando a cerca
   const sheep = new SheepMeter();
@@ -75,8 +104,8 @@ export function startBattle(
   for (let i = 0; i < HAND_SIZE; i++) {
     const slot = h('div', 'b-slot');
     const mid = (HAND_SIZE - 1) / 2;
-    slot.style.setProperty('--rot', `${(i - mid) * 7}deg`);
-    slot.style.setProperty('--ty', `${Math.pow(Math.abs(i - mid), 2) * 5}px`);
+    slot.style.setProperty('--rot', `${(i - mid) * 2}deg`);
+    slot.style.setProperty('--ty', `${Math.pow(Math.abs(i - mid), 2) * 2}px`);
     slot.style.zIndex = String(i + 1);
     slot.addEventListener('pointerdown', (ev) => beginDrag(i, ev));
     slots.push(slot);
@@ -86,7 +115,27 @@ export function startBattle(
   const pile = h('div', 'b-pile', [h('i', 'b-pile-back'), h('i', 'b-pile-back'), nextSlot, h('small', '', 'Próxima')]);
   const hand = h('footer', 'b-hand', [energy, h('div', 'b-hand-row', [fan, pile])]);
   const toast = h('div', 'b-toast');
+  // ficha da carta (toque rápido numa carta da mão)
+  const info = h('div', 'b-info');
+  let infoIndex: number | null = null;
+  info.addEventListener('click', () => hideInfo());
+  function showInfo(i: number | 'next'): void {
+    const card = i === 'next' ? battle.sides.player.queue[0] : battle.sides.player.hand[i];
+    if (!card) return;
+    if (infoIndex === i) return hideInfo();
+    infoIndex = i === 'next' ? -1 : i;
+    info.replaceChildren(cardInfo(card, battle.layer), h('small', 'b-info-close', 'toque para fechar · o jogo continua rolando'));
+    info.classList.add('show');
+    slots.forEach((sl, k) => sl.classList.toggle('inspect', k === i));
+  }
+  function hideInfo(): void {
+    infoIndex = null;
+    info.classList.remove('show');
+    slots.forEach((sl) => sl.classList.remove('inspect'));
+  }
+  pile.addEventListener('click', () => showInfo('next'));
   const floating = h('div', 'b-floating');
+  stage.appendChild(info);
   const screen = h('div', 'screen battle', [top, stage, hand, toast, floating, quit]);
   root.replaceChildren(screen);
 
@@ -96,13 +145,15 @@ export function startBattle(
     const w = stage.clientWidth;
     const hgt = stage.clientHeight;
     const s = Math.min(w / NW, hgt / NH);
-    const f = Math.floor(s);
-    scale = f >= 2 && f / s > 0.86 ? f : s;
+    // ocupa o espaço todo (em telas de alta densidade a diferença de nitidez some)
+    scale = s;
     view.canvas.style.width = `${NW * scale}px`;
     view.canvas.style.height = `${NH * scale}px`;
     board.style.setProperty('--k', String(scale));
+    drawWings();
     // leque: 4 cartas sobrepostas (~36px cada) + montinho
-    const cardS = Math.min(2.4, (window.innerHeight * 0.15) / 58, Math.max(1.3, (Math.min(window.innerWidth, 520) - 120) / (HAND_SIZE * 33 + 36)));
+    // 4 cartas lado a lado + o montinho ocupando a largura toda
+    const cardS = Math.max(1.2, Math.min(2.6, (window.innerHeight * 0.17) / 58, (Math.min(window.innerWidth, 560) - 22 - 5 * 6) / (44 * (HAND_SIZE + 0.62))));
     screen.style.setProperty('--hand-s', cardS.toFixed(3));
     screen.style.setProperty('--hand-h', `${hand.offsetHeight}px`);
   }
@@ -114,6 +165,7 @@ export function startBattle(
   let dragIndex: number | null = null;
   let drag: DragPreview | null = null;
   let touchOffset = 0;
+  let downAt = { x: 0, y: 0, t: 0 };
 
   function boardAt(clientX: number, clientY: number) {
     const r = view.canvas.getBoundingClientRect();
@@ -123,7 +175,14 @@ export function startBattle(
   }
 
   function beginDrag(i: number, ev: PointerEvent): void {
-    if (phase !== 'play' || demo) return;
+    downAt = { x: ev.clientX, y: ev.clientY, t: performance.now() };
+    if (phase !== 'play' || demo) {
+      const up = (e: PointerEvent) => {
+        if (Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 10) showInfo(i);
+      };
+      window.addEventListener('pointerup', up, { once: true });
+      return;
+    }
     ev.preventDefault();
     const card = battle.sides.player.hand[i];
     if (!card) return;
@@ -150,7 +209,7 @@ export function startBattle(
     floating.style.top = `${ev.clientY}px`;
   }
 
-  function endDrag(): void {
+  function endDrag(ev?: PointerEvent): void {
     window.removeEventListener('pointermove', moveDrag);
     window.removeEventListener('pointerup', endDrag);
     window.removeEventListener('pointercancel', endDrag);
@@ -161,7 +220,13 @@ export function startBattle(
     drag = null;
     slots[i].classList.remove('dragging');
     floating.style.display = 'none';
+    const tap = ev && !at && Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) < 10 && performance.now() - downAt.t < 450;
+    if (tap) {
+      showInfo(i);
+      return;
+    }
     if (at && phase === 'play') {
+      hideInfo();
       const card = battle.sides.player.hand[i];
       const err = battle.playCard('player', i, at.x, at.y);
       if (err) showToast(err);
@@ -277,6 +342,11 @@ export function startBattle(
     bot = new Bot(battle, 'enemy', DIFFICULTIES.desperto);
     demoBot = demo ? new Bot(battle, 'player', DIFFICULTIES.desperto) : null;
     view.setBattle(battle);
+    stage.classList.add('wing-swap');
+    window.setTimeout(() => {
+      drawWings(true);
+      stage.classList.remove('wing-swap');
+    }, 900);
     handIds = [];
     nextId = '';
     buildLampLabels();

@@ -57,8 +57,8 @@ Como tudo acontece num sonho, **qualquer coisa pode virar carta**: gigantes, bru
 |---|---|
 | Duração de cada rodada | 1:30 (sem prorrogação) |
 | Energia ("Sono") máxima | 10 |
-| Recarga | +1 a cada 2,8 s (dobra nos últimos 30 s da rodada) |
-| Energia inicial | 5 |
+| Recarga | +1 a cada 2 s (dobra nos últimos 45 s da rodada). Era 2,8 s; acelerado após playtest: jogo estava monótono |
+| Energia inicial | 7 |
 | Vida da Lamparina | 3000 |
 | Ataque da Lamparina | 70 de dano por segundo, alcance 6 (acerta terra e ar) |
 | Tempo para a tropa surgir | 1 s |

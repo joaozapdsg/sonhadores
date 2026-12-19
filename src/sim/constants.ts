@@ -6,13 +6,13 @@ export const MID = BOARD_H / 2;
 
 /** duração de cada rodada (Sonho, depois Pesadelo) */
 export const ROUND_TIME = 90;
-export const DOUBLE_ENERGY_AT = ROUND_TIME - 30;
+export const DOUBLE_ENERGY_AT = ROUND_TIME - 45;
 /** bônus de Apagão: pontos extras por apagar a Lamparina inimiga */
 export const KO_BONUS = 1000;
 
 export const ENERGY_MAX = 10;
-export const ENERGY_START = 5;
-export const ENERGY_REGEN = 1 / 2.8;
+export const ENERGY_START = 7;
+export const ENERGY_REGEN = 1 / 2;
 
 export const LAMP_HP = 3000;
 export const LAMP_RADIUS = 1.1;

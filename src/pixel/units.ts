@@ -1,280 +1,442 @@
 import type { Side } from '../sim/types';
-import { INK, PixelCanvas, darker, lighter, mix, type Color } from './pixel';
+import { INK, PixelCanvas, bayer, darker, lighter, mix, type Color } from './pixel';
 
-// Personagens em campo: cada um com silhueta própria, traço marcante e animação.
-// Estados: andar (4 quadros), atacar (2 quadros), parado. Contorno na cor do time.
+// Personagens em campo, desenhados com volume (4 tons por material, luz de cima à esquerda).
+// O time aparece numa peça de roupa (touca, coleira, aparelho, marca), não no contorno.
+// Estados: parado (2 quadros, respirando), andando (4), atacando (3: prepara, golpe, recua).
 
 export type UnitState = 'walk' | 'attack' | 'idle';
 
+/** cor do time (peças de roupa, círculo no chão, barra de vida) */
 export const TEAM_LINE: Record<Side, Color> = { player: 0x1f56d8, enemy: 0xc0213f };
 
-const SK = 0xffd2a8;
-const W = 0xffffff;
-
+interface Team {
+  m: Color;
+  l: Color;
+  d: Color;
+}
+const TEAM_PAL: Record<Side, Team> = {
+  player: { m: 0x3a78f0, l: 0x9ac4ff, d: 0x1f3fa0 },
+  enemy: { m: 0xe0405a, l: 0xffa8b4, d: 0x8a1a30 },
+};
+interface Pose {
+  kind: UnitState;
+  /** quadro: andar 0..3, atacar 0..2 (prepara, golpe, recua), parado 0..1 */
+  f: number;
+}
 interface Design {
   w: number;
   h: number;
-  /** f = quadro (0..3), atk = está atacando */
-  draw: (p: PixelCanvas, f: number, atk: boolean) => void;
+  draw: (p: PixelCanvas, s: Pose, T: Team) => void;
 }
 
-const step = (f: number) => (f % 2 === 0 ? 0 : 1); // sobe/desce
-const legA = (f: number) => (f === 1 ? -1 : f === 3 ? 1 : 0); // pernas alternando
+const W = 0xffffff;
+const SK = 0xffd2a8;
+
+// ---------------- ferramentas de volume ----------------
+
+/** elipse com volume: 4 tons + pontilhado entre eles */
+const SHADOW = 0x2a1a4a;
+/** rostos: sombra só na borda, sem "barba" escura */
+const FACES = new Set<Color>([0xffd2a8]);
+function orb(p: PixelCanvas, cx: number, cy: number, rx: number, ry: number, c: Color, hi = true): void {
+  const face = FACES.has(c);
+  const tones = [mix(c, SHADOW, face ? 0.22 : 0.42), mix(c, SHADOW, face ? 0.08 : 0.2), c, mix(c, 0xffffff, 0.35)];
+  for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
+    for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+      const nx = (x + 0.5 - cx) / rx;
+      const ny = (y + 0.5 - cy) / ry;
+      const d = nx * nx + ny * ny;
+      if (d > 1) continue;
+      const nz = Math.sqrt(1 - d);
+      const v = -0.5 * nx - 0.65 * ny + 0.55 * nz + (bayer(x, y) - 0.5) * 0.22;
+      const i = face ? (d > 0.82 && v < 0.3 ? 1 : v > 0.85 ? 3 : 2) : v < 0.05 ? 0 : v < 0.38 ? 1 : v < 0.78 || !hi ? 2 : 3;
+      p.set(x, y, tones[i]);
+    }
+}
+
+/** retângulo com volume: luz em cima/esquerda, sombra embaixo/direita */
+function slab(p: PixelCanvas, x: number, y: number, w: number, h: number, c: Color): void {
+  p.rect(x, y, w, h, c);
+  p.rect(x, y, w, 1, lighter(c, 0.18));
+  p.rect(x, y + 1, 1, Math.max(0, h - 1), lighter(c, 0.08));
+  p.rect(x, y + h - 1, w, 1, darker(c, 0.25));
+  p.rect(x + w - 1, y + 1, 1, Math.max(0, h - 2), darker(c, 0.14));
+}
+
+const walkBob = (s: Pose) => (s.kind === 'walk' && s.f % 2 === 1 ? -1 : 0);
+const breathe = (s: Pose) => (s.kind === 'idle' && s.f % 2 === 1 ? 1 : 0);
+/** passo: quanto cada perna avança (frente, trás) */
+const stride = (s: Pose): [number, number] => (s.kind !== 'walk' ? [0, 0] : ([[2, -2], [0, 0], [-2, 2], [0, 0]][s.f % 4] as [number, number]));
+const lift = (s: Pose, leg: 0 | 1) => (s.kind === 'walk' && s.f % 4 === (leg === 0 ? 1 : 3) ? -1 : 0);
+
+function eye(p: PixelCanvas, x: number, y: number): void {
+  p.rect(x, y, 2, 2, W);
+  p.rect(x + 1, y, 1, 2, INK);
+  p.set(x + 1, y, 0x4a3a6a);
+}
+
+/** rastro de golpe (meia-lua branca) */
+function slash(p: PixelCanvas, cx: number, cy: number, r: number, from: number, to: number): void {
+  for (let a = from; a <= to; a += 0.12) {
+    p.set(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r), W);
+    p.set(Math.round(cx + Math.cos(a) * (r - 1)), Math.round(cy + Math.sin(a) * (r - 1)), 0xd8ecff);
+  }
+}
+
+// ---------------- os personagens ----------------
 
 const DESIGNS: Record<string, Design> = {
-  // Ovelhinha fofa: lã encaracolada, cara preta, pulinhos
+  // Ovelhinha de lã encaracolada, cara preta e sininho na coleira
   carneirinho: {
-    w: 17,
-    h: 14,
-    draw: (p, f, atk) => {
-      const y = -step(f);
-      const F = 0x2e2438;
-      for (const [x, d] of [[5, legA(f)], [8, -legA(f)], [11, legA(f)], [13, -legA(f)]]) p.rect(x, 10 + y + Math.max(0, d), 1, 3 - Math.max(0, d), F);
-      const WOOL = 0xfbf6ec;
-      for (const [x, yy, r] of [[9, 7, 5], [6, 5, 3.5], [10, 4, 3.5], [13, 6, 3.5], [7, 9, 3], [12, 9, 3]] as [number, number, number][]) p.ball(x, yy + y, r, r * 0.85, WOOL, { soft: true, shine: false });
-      for (const [x, yy] of [[7, 4], [10, 3], [12, 6], [9, 8], [6, 7]]) p.set(x, yy + y, 0xe2d8c8);
-      const hx = atk ? 2 : 3;
-      p.ball(hx, 7 + y, 2.8, 3, F, { shine: false });
-      p.rect(hx - 3, 5 + y, 2, 1, F);
-      p.set(hx - 1, 6 + y, W).set(hx + 1, 6 + y, W);
-      p.set(hx, 9 + y, 0xff8fa8);
-      p.ball(15.5, 6 + y, 1.3, 1.3, WOOL, { shine: false });
-    },
-  },
-
-  // Cavaleiro de pijama listrado, touca comprida com pompom e pantufas de coelho
-  cavaleiro: {
     w: 20,
-    h: 25,
-    draw: (p, f, atk) => {
-      const y = -step(f);
-      const PJ = 0x8cbcff;
-      // pantufas de coelho
-      for (const [x, d] of [[6, legA(f)], [11, -legA(f)]]) {
-        p.rect(x, 18 + y, 3, 3 + d, PJ);
-        p.ball(x + 1.5, 22 + y + d, 2.6, 1.6, 0xffc2d8, { shine: false });
-        p.rect(x, 19 + y + d, 1, 2, 0xffc2d8).rect(x + 3, 19 + y + d, 1, 2, 0xffc2d8);
-      }
-      p.ball(10, 15 + y, 5.5, 5, PJ);
-      for (const yy of [12, 15, 18]) for (let x = 4; x < 16; x++) if (p.get(x, yy + y) !== null) p.set(x, yy + y, 0xeaf2ff);
-      p.ball(10, 7 + y, 4.2, 4, SK);
-      p.set(8, 7 + y, INK).set(11, 7 + y, INK).set(7, 9 + y, 0xff9fb0).set(13, 9 + y, 0xff9fb0);
-      // touca caindo para trás, pompom balança
-      const sw = f % 2;
-      p.poly([[5, 5 + y], [15, 5 + y], [14, 1 + y], [8, 0 + y], [2 - sw, 8 + y]], 0x3f5fd0);
-      p.rect(5, 4 + y, 11, 2, W);
-      p.ball(1.5 - sw, 9 + y, 1.8, 1.8, 0xffe14d, { shine: false });
-      // escudo com lua
-      p.ball(4, 15 + y, 3.4, 4, 0xd6dcec);
-      p.set(4, 13 + y, 0xffc93c).set(3, 14 + y, 0xffc93c).set(3, 15 + y, 0xffc93c).set(4, 16 + y, 0xffc93c);
-      // espada: em pé ou golpeando
-      if (atk) {
-        p.line(14, 13 + y, 19, 9 + y, 0xf2f5ff).line(14, 14 + y, 19, 10 + y, 0xaab4d0);
-        p.rect(13, 13 + y, 2, 2, 0xffc93c);
-      } else {
-        p.line(16, 17 + y, 17, 8 + y, 0xf2f5ff).line(17, 17 + y, 18, 8 + y, 0xaab4d0);
-        p.rect(15, 16 + y, 4, 1, 0xffc93c);
-      }
-    },
-  },
-
-  // Fada: asas grandes batendo, coque dourado, varinha com estrela
-  fada: {
-    w: 21,
-    h: 20,
-    draw: (p, f, atk) => {
-      const up = f % 2 === 0;
-      const WING = 0xc8f0ff;
-      p.ellipse(5, up ? 6 : 9, 5, up ? 6 : 4, WING).ellipse(16, up ? 6 : 9, 5, up ? 6 : 4, WING);
-      p.ellipse(6, 13, 3, 3, mix(WING, 0xff8fd0, 0.2)).ellipse(15, 13, 3, 3, mix(WING, 0xff8fd0, 0.2));
-      p.line(8, 9, 3, up ? 2 : 6, W).line(13, 9, 18, up ? 2 : 6, W);
-      p.poly([[10.5, 8], [6, 17], [15, 17]], 0xff7fca);
-      p.rect(7, 16, 7, 1, 0xffc2e6);
-      p.line(9, 17, 9, 19, SK).line(12, 17, 12, 19, SK);
-      p.ball(10.5, 6, 3, 3, SK, { shine: false });
-      p.ball(10.5, 3.5, 3.5, 2, 0xffd56b, { shine: false });
-      p.ball(10.5, 1, 1.6, 1.4, 0xffd56b, { shine: false });
-      p.set(9, 6, INK).set(12, 6, INK);
-      const wx = atk ? 19 : 17;
-      const wy = atk ? 6 : 9;
-      p.line(14, 12, wx, wy, W);
-      p.set(wx, wy - 1, 0xfff07a).set(wx - 1, wy, 0xfff07a).set(wx + 1, wy, 0xfff07a).set(wx, wy + 1, 0xfff07a).set(wx, wy, W);
-    },
-  },
-
-  // Dente bravo com aparelho, correndo nas raízes
-  dentes: {
-    w: 10,
-    h: 12,
-    draw: (p, f) => {
-      const T = 0xfffbea;
-      const y = -step(f);
-      p.rect(1, 2 + y, 8, 5, T);
-      p.ball(3, 2 + y, 2.2, 2, T, { shine: false });
-      p.ball(7, 2 + y, 2.2, 2, T, { shine: false });
-      p.rect(2, 7 + y, 2, 2 + legA(f), darker(T, 0.06)).rect(6, 7 + y, 2, 2 - legA(f), darker(T, 0.06));
-      p.rect(8, 2 + y, 1, 5, darker(T, 0.08));
-      // sobrancelhas bravas, olhos e aparelho
-      p.set(2, 2 + y, INK).set(3, 3 + y, INK).set(7, 2 + y, INK).set(6, 3 + y, INK);
-      p.set(3, 4 + y, INK).set(6, 4 + y, INK);
-      p.rect(2, 6 + y, 6, 1, 0x9aa6b8);
-      p.set(3, 6 + y, 0xd8e0ec).set(6, 6 + y, 0xd8e0ec);
-    },
-  },
-
-  // Monstro do Armário: um olho gigante, chifres, boca enorme, braços compridos
-  monstro: {
-    w: 24,
-    h: 24,
-    draw: (p, f, atk) => {
-      const y = -step(f);
-      const M = 0x7b52b8;
-      const FUR = darker(M, 0.12);
-      p.rect(7, 19 + y, 3, 4 + legA(f), FUR).rect(14, 19 + y, 3, 4 - legA(f), FUR);
-      // braços compridos com garras
-      const reach = atk ? 2 : 0;
-      p.ball(3 - reach, 15 + y, 2.5, 4, M, { shine: false }).ball(21 + reach, 15 + y, 2.5, 4, M, { shine: false });
-      for (const x of [1 - reach, 3 - reach, 20 + reach, 22 + reach]) p.set(x, 19 + y, W);
-      p.ball(12, 12 + y, 9, 9, M);
-      // pelo em zigue-zague na borda
-      for (let x = 4; x < 21; x += 2) p.set(x, 3 + y + (x % 4 === 0 ? 1 : 0), M);
-      p.poly([[5, 6 + y], [3, -1 + y], [8, 4 + y]], 0xf1e3c6);
-      p.poly([[19, 6 + y], [21, -1 + y], [16, 4 + y]], 0xf1e3c6);
-      // olho único
-      p.ball(12, 9 + y, 4, 3.6, 0xfff3a0, { shine: false });
-      p.ball(12, 9 + y, 2, 2.4, 0xff7a1a, { shine: false });
-      p.rect(12, 8 + y, 1, 3, INK);
-      p.set(10, 7 + y, W);
-      // boca: abre ao atacar
-      const mh = atk ? 4 : 2;
-      p.rect(7, 15 + y, 10, mh, 0x1a0a22);
-      for (const x of [8, 10, 13, 15]) p.set(x, 15 + y, W);
-      if (atk) for (const x of [9, 14]) p.set(x, 15 + y + mh - 1, W);
-    },
-  },
-
-  // Gato que Sorri: comprido, listrado, sorriso enorme, rabo em espiral balançando
-  gato: {
-    w: 24,
     h: 16,
-    draw: (p, f, atk) => {
-      const C = 0x5fc8bb;
-      const S = darker(C, 0.2);
-      const y = -step(f);
-      const sw = [0, 1, 0, -1][f];
-      for (let t = 0; t < 1; t += 0.08) p.ball(19 + t * 3 + sw * t, 8 - t * 6 + y, 1.4, 1.4, t > 0.5 ? S : C, { shine: false });
-      p.ball(12, 11 + y, 7, 3.5, C, { shine: false });
-      for (const x of [9, 12, 15]) p.line(x, 8 + y, x - 1, 11 + y, S);
-      p.rect(7, 13 + y, 2, 2 + legA(f), C).rect(15, 13 + y, 2, 2 - legA(f), C);
-      p.poly([[2, 4 + y], [3, -1 + y], [6, 3 + y]], C);
-      p.poly([[8, 3 + y], [10, -1 + y], [11, 4 + y]], C);
-      p.ball(6.5, 6.5 + y, 5.5, 4.5, C, { shine: false });
-      p.set(3, 4 + y, S).set(6, 3 + y, S);
-      p.rect(4, 5 + y, 2, 2, 0xfff36b).rect(8, 5 + y, 2, 2, 0xfff36b);
-      p.set(4, 5 + y, INK).set(8, 5 + y, INK);
-      // sorriso de orelha a orelha
-      const sm = atk ? 2 : 1;
-      p.rect(2, 8 + y, 9, sm, W);
-      for (const x of [3, 5, 7, 9]) p.set(x, 8 + y + sm, W);
-      p.set(1, 7 + y, W).set(11, 7 + y, W);
+    draw: (p, s, T) => {
+      const y = walkBob(s);
+      const lean = s.kind === 'attack' ? [-1, 3, 1][s.f] : 0;
+      const [a, b] = stride(s);
+      const LEG = 0x2e2438;
+      for (const [x, d, l] of [[4, a, 0], [8, b, 1], [11, a, 0], [14, b, 1]] as [number, number, 0 | 1][]) {
+        p.rect(x + d / 2, 11 + lift(s, l), 2, 4 - lift(s, l), LEG);
+        p.set(x + d / 2, 14, 0x5a4a6a);
+      }
+      const WOOL = 0xf6f0e4;
+      orb(p, 9, 8 + y, 7.5, 5.5 + breathe(s) * 0.4, WOOL);
+      for (const [cx, cy, r] of [[4, 7, 3], [8, 3.5, 3.2], [12, 4, 3], [3.5, 10, 2.6], [14, 10, 2.6]] as [number, number, number][]) orb(p, cx, cy + y, r, r * 0.9, WOOL);
+      for (const [cx, cy] of [[6, 6], [10, 7], [12, 9], [7, 10], [9, 4]]) p.set(cx, cy + y, 0xd8cdb8).set(cx + 1, cy - 1 + y, 0xd8cdb8);
+      // cabeça
+      const hx = 16 + lean;
+      const hy = 7 + y;
+      orb(p, hx, hy, 3.4, 3.8, 0x3a2e48);
+      p.rect(hx - 4, hy - 2, 2, 1, 0x3a2e48).set(hx - 4, hy - 1, 0x2a2038);
+      orb(p, hx - 0.5, hy - 3.6, 2.4, 1.6, WOOL);
+      eye(p, hx, hy - 1);
+      p.set(hx + 2, hy + 2, 0xff8fa8);
+      // coleira do time com sininho
+      p.rect(hx - 3, hy + 3, 4, 1, T.m).set(hx - 3, hy + 3, T.l);
+      p.set(hx - 1, hy + 4, 0xffd25a).set(hx - 1, hy + 5, 0xb08020);
+      if (s.kind === 'attack' && s.f === 1) {
+        p.star(hx + 4, hy - 3, 2, 0xffe27a);
+        p.set(hx + 5, hy + 1, W);
+      }
     },
   },
 
-  // Aranha: oito patas andando, marca de ampulheta, olhos vermelhos
-  aranha: {
+  // Cavaleiro de pijama listrado: touca do time, escudo de travesseiro, espada de brinquedo
+  cavaleiro: {
     w: 24,
-    h: 15,
-    draw: (p, f, atk) => {
-      const LEG = 0x221a2c;
-      const a = f % 2 === 0 ? 1 : -1;
-      const legs: [number, number, number, number][] = [
-        [9, 7, 2, 3],
-        [9, 8, 1, 9],
-        [10, 9, 3, 13],
-        [11, 10, 7, 14],
-      ];
-      legs.forEach(([x0, y0, x1, y1], i) => {
-        const d = (i % 2 === 0 ? a : -a) * 1;
-        p.line(x0, y0, x1, y1 + d, LEG).line(24 - x0, y0, 24 - x1, y1 - d, LEG);
-        p.set(x1, y1 + d - 1, lighter(LEG, 0.2)).set(24 - x1, y1 - d - 1, lighter(LEG, 0.2));
-      });
-      p.ball(12, 8, 6, 5, 0x4a3a5e);
-      p.rect(11, 6, 2, 1, 0xd070ff).rect(10, 7, 4, 1, 0xd070ff).rect(11, 8, 2, 1, 0xd070ff).rect(10, 9, 4, 1, 0xd070ff).rect(11, 10, 2, 1, 0xd070ff);
-      p.ball(12, 3, 3.5, 2.5, 0x3a2e4a, { shine: false });
-      for (const [x, yy] of [[10, 2], [14, 2], [11, 3], [13, 3]]) p.set(x, yy, 0xff3a4a);
-      if (atk) p.rect(11, 5, 1, 2, 0xf1e3c6).rect(13, 5, 1, 2, 0xf1e3c6);
+    h: 29,
+    draw: (p, s, T) => {
+      const y = walkBob(s) + breathe(s);
+      const [a, b] = stride(s);
+      const PJ = 0x9cc4ff;
+      // pantufas de coelho
+      for (const [x, d, l] of [[7, a, 0], [12, b, 1]] as [number, number, 0 | 1][]) {
+        const ly = lift(s, l);
+        p.rect(x + d / 2, 21 + y, 3, 4 + ly, darker(PJ, 0.15));
+        orb(p, x + 1.5 + d / 2, 26 + ly, 2.8, 1.8, 0xffc2d8);
+        p.set(x + d / 2, 24 + ly, 0xffc2d8).set(x + 3 + d / 2, 24 + ly, 0xffc2d8).set(x + 2 + d / 2, 26 + ly, INK);
+      }
+      // corpo listrado
+      orb(p, 11, 17 + y, 6, 5.5, PJ);
+      for (const yy of [14, 17, 20]) for (let x = 5; x < 18; x++) if (p.get(x, yy + y) !== null) p.set(x, yy + y, mix(p.get(x, yy + y)!, 0xffffff, 0.55));
+      p.rect(6, 20 + y, 10, 1, 0x7a5030);
+      // cabeça
+      orb(p, 11, 9 + y, 4.6, 4.3, SK);
+      eye(p, 12, 8 + y);
+      p.set(15, 10 + y, 0xff9fb0);
+      p.rect(7, 6 + y, 3, 2, 0x7a4a30);
+      // touca do time caindo para trás
+      p.rect(6, 5 + y, 10, 2, W);
+      p.poly([[7, 5 + y], [16, 5 + y], [12, 1 + y], [7, 2 + y]], T.m);
+      p.line(8, 2 + y, 12, 1 + y, T.l);
+      p.line(7, 2 + y, 3, 4 + y, T.m).line(3, 4 + y, 2, 7 + y, T.m);
+      orb(p, 2, 8 + y, 1.8, 1.8, W, false);
+      // escudo de travesseiro
+      const sx = s.kind === 'attack' ? 3 : 4;
+      orb(p, sx + 1, 17 + y, 3.2, 4.6, 0xf4ecff);
+      p.star(sx + 1, 17 + y, 2, T.m);
+      for (let yy = 13; yy <= 21; yy += 2) p.set(sx - 1, yy + y, 0xc8b8e8);
+      // espada de pau
+      const WOOD = 0xc8935a;
+      if (s.kind === 'attack' && s.f === 0) {
+        p.rect(14, 12 + y, 2, 2, SK);
+        p.line(15, 11 + y, 11, 2 + y, WOOD).line(16, 11 + y, 12, 2 + y, darker(WOOD, 0.2));
+        p.rect(13, 12 + y, 4, 1, 0x7a5030);
+      } else if (s.kind === 'attack' && s.f === 1) {
+        p.rect(16, 15 + y, 2, 2, SK);
+        p.rect(18, 15 + y, 6, 2, WOOD).rect(18, 16 + y, 6, 1, darker(WOOD, 0.2));
+        p.rect(17, 14 + y, 1, 4, 0x7a5030);
+        slash(p, 15, 16 + y, 8, -1.4, 0.9);
+      } else {
+        const sw = s.kind === 'attack' ? 2 : s.kind === 'walk' ? (s.f % 2 ? 1 : 0) : 0;
+        p.rect(16, 16 + y, 2, 2, SK);
+        p.line(17, 15 + y - sw, 20, 9 + y - sw, WOOD).line(18, 15 + y - sw, 21, 9 + y - sw, darker(WOOD, 0.2));
+        p.rect(15, 15 + y - sw, 4, 1, 0x7a5030);
+      }
     },
   },
 
-  // Poste Apagado: torto, luz verde piscando e um corvo vigiando
+  // Fada dos Dentes: asas batendo, vestido rosa, varinha com a estrela do time
+  fada: {
+    w: 24,
+    h: 25,
+    draw: (p, s, T) => {
+      const flap = s.kind === 'attack' ? 0 : (s.f + (s.kind === 'idle' ? 1 : 0)) % 2;
+      const y = flap ? 1 : 0;
+      const WING = 0xc8ecff;
+      orb(p, 7, 9 - (flap ? 0 : 2), 5.5, flap ? 4.5 : 7, WING);
+      orb(p, 7, 16, 4, 3.2, WING);
+      for (let i = 0; i < 6; i++) p.set(5 + i, 6 + i - (flap ? 0 : 1), 0xeaf8ff);
+      // vestido
+      p.poly([[9, 12 + y], [15, 12 + y], [18, 21 + y], [6, 21 + y]], 0xff9fc8);
+      p.rect(7, 19 + y, 11, 2, 0xff7ab0);
+      for (let x = 7; x < 18; x += 2) p.set(x, 21 + y, 0xffc8e0);
+      p.rect(9, 12 + y, 6, 2, lighter(0xff9fc8, 0.15));
+      p.rect(10, 22 + y, 1, 2, SK).rect(13, 22 + y, 1, 2, SK);
+      // cabeça e coque dourado
+      orb(p, 12, 8 + y, 4, 3.8, SK);
+      orb(p, 11, 4 + y, 3.2, 2.4, 0xffd24a);
+      orb(p, 12, 1.8 + y, 1.6, 1.4, 0xffd24a);
+      p.rect(8, 6 + y, 2, 3, 0xffd24a);
+      eye(p, 13, 8 + y);
+      p.set(15, 10 + y, 0xff9fb0);
+      p.set(11, 3 + y, W).set(13, 3 + y, 0xb8e8ff);
+      // varinha
+      const up = s.kind === 'attack' && s.f < 2;
+      const wx = up ? 19 : 18;
+      const wy = up ? 5 : 12;
+      p.rect(15, 14 + y, 2, 2, SK);
+      p.line(16, 14 + y, wx, wy + y, 0xf4ecff);
+      p.star(wx, wy - 1 + y, 2, T.m);
+      p.set(wx, wy - 1 + y, W);
+      if (s.kind === 'attack' && s.f === 1) {
+        p.star(wx + 2, wy - 4 + y, 3, 0xffe27a);
+        p.set(wx - 3, wy - 3 + y, W).set(wx + 4, wy + 1 + y, W);
+      }
+    },
+  },
+
+  // Dentes Caindo: dentinho com perninhas e aparelho na cor do time
+  dentes: {
+    w: 14,
+    h: 15,
+    draw: (p, s, T) => {
+      const y = s.kind === 'walk' ? [0, -2, 0, -1][s.f] : breathe(s);
+      const [a, b] = stride(s);
+      p.rect(4 + a / 2, 11 + y, 2, 3 - y, 0xe8dcc8).rect(4 + a / 2, 13, 2, 1, 0xc8b8a0);
+      p.rect(8 + b / 2, 11 + y, 2, 3 - y, 0xe8dcc8).rect(8 + b / 2, 13, 2, 1, 0xc8b8a0);
+      orb(p, 7, 6.5 + y, 5.5, 5.5, 0xfbf8f0);
+      orb(p, 4.5, 2.5 + y, 2.2, 1.8, 0xfbf8f0);
+      orb(p, 9.5, 2.5 + y, 2.2, 1.8, 0xfbf8f0);
+      p.set(7, 1 + y, null).set(7, 2 + y, 0xd8cfc0);
+      eye(p, 4, 5 + y);
+      eye(p, 8, 5 + y);
+      const open = s.kind === 'attack' && s.f === 1;
+      if (open) p.rect(5, 8 + y, 5, 3, 0x5a1a2a).rect(6, 10 + y, 3, 1, 0xff7a9a);
+      else p.rect(5, 9 + y, 5, 1, 0x5a1a2a);
+      // aparelho do time
+      p.rect(4, 8 + y + (open ? 0 : 1), 7, 1, T.m);
+      for (const x of [5, 7, 9]) p.set(x, 8 + y + (open ? 0 : 1), 0xd8e0ff);
+      p.set(3, 7 + y, 0xffb0c0).set(11, 7 + y, 0xffb0c0);
+    },
+  },
+
+  // Monstro do Armário: bola de pelo roxa, olho único, chifres com faixa do time
+  monstro: {
+    w: 28,
+    h: 27,
+    draw: (p, s, T) => {
+      const y = walkBob(s) + breathe(s);
+      const [a, b] = stride(s);
+      const FUR = 0x7a4ac8;
+      for (const [x, d] of [[8, a], [16, b]]) orb(p, x + d / 2, 24.5, 3.4, 2.4, darker(FUR, 0.15));
+      orb(p, 13, 14 + y, 11, 10, FUR);
+      for (let i = 0; i < 16; i++) {
+        const ang = -Math.PI * 0.95 + (i / 15) * Math.PI * 0.9;
+        const x = Math.round(13 + Math.cos(ang) * 11);
+        const yy = Math.round(14 + y + Math.sin(ang) * 10);
+        p.set(x + (i % 2 ? 1 : -1), yy - 1, darker(FUR, 0.1));
+      }
+      // chifres com faixa do time
+      for (const [x0, dir] of [[6, -1], [20, 1]]) {
+        p.line(x0, 6 + y, x0 + dir * 2, 2 + y, 0xf4e6c8).line(x0 + dir, 6 + y, x0 + dir * 3, 2 + y, 0xd8c8a8);
+        p.line(x0 + dir * 2, 2 + y, x0 + dir * 2, 0 + y, 0xf4e6c8);
+        p.rect(x0 - (dir < 0 ? 0 : 1), 5 + y, 2, 1, T.m);
+      }
+      // olho
+      orb(p, 13, 11 + y, 4.6, 4.3, 0xfdf8ff, false);
+      orb(p, 13.5, 11.5 + y, 2.6, 2.6, 0xffb23a, false);
+      p.rect(13, 10 + y, 2, 3, INK);
+      p.set(12, 9 + y, W);
+      p.line(8, 6 + y, 11, 7 + y, darker(FUR, 0.35)).line(18, 7 + y, 15, 6 + y, darker(FUR, 0.35));
+      // boca
+      const roar = s.kind === 'attack' && s.f >= 1;
+      p.rect(8, 18 + y, 11, roar ? 4 : 2, 0x2a0a2a);
+      for (let x = 8; x < 19; x += 2) p.set(x, 18 + y, W).set(x + 1, (roar ? 21 : 19) + y, W);
+      // braços com garras
+      const armY = s.kind === 'attack' ? [6, 12, 15][s.f] : 15 + (s.kind === 'walk' ? (s.f % 2 ? -1 : 1) : 0);
+      orb(p, 24, armY + y, 2.6, 3.4, FUR);
+      for (const dy of [-2, 0, 2]) p.set(26, armY + dy + y, 0xf4e6c8);
+      orb(p, 2.5, 16 + y, 2.4, 3.2, darker(FUR, 0.1));
+      if (s.kind === 'attack' && s.f === 1) slash(p, 21, 13 + y, 7, -1.2, 1.2);
+    },
+  },
+
+  // Gato que Sorri: listrado, sorrisão, rabo enrolado e coleira do time
+  gato: {
+    w: 25,
+    h: 19,
+    draw: (p, s, T) => {
+      const y = walkBob(s);
+      const pounce = s.kind === 'attack' ? [0, 3, 1][s.f] : 0;
+      const [a, b] = stride(s);
+      const C = 0x4ac8b8;
+      const tw = s.kind === 'idle' ? s.f : s.kind === 'walk' ? s.f % 2 : 0;
+      p.line(4, 11 + y, 2, 7 + y, darker(C, 0.1)).line(2, 7 + y, 3, 3 + y + tw, darker(C, 0.1)).line(3, 3 + y + tw, 6, 2 + y + tw, C);
+      p.set(6, 3 + y + tw, darker(C, 0.4));
+      for (const [x, d] of [[6, a], [10, b], [14, a], [17, b]]) p.rect(x + d / 2 + pounce, 15, 2, 3, darker(C, 0.15)).set(x + d / 2 + pounce, 17, 0xd8fff4);
+      orb(p, 11 + pounce, 12 + y, 7.5, 4.6, C);
+      for (const x of [7, 10, 13]) p.line(x + pounce, 8 + y, x + 1 + pounce, 11 + y, darker(C, 0.35));
+      const hx = 18 + pounce;
+      const hy = 8 + y;
+      orb(p, hx, hy, 5, 4.6, C);
+      p.poly([[hx - 4, hy - 3], [hx - 3, hy - 7], [hx - 1, hy - 4]], C);
+      p.poly([[hx + 1, hy - 4], [hx + 3, hy - 7], [hx + 4, hy - 3]], C);
+      p.set(hx - 3, hy - 5, 0xff9fb0).set(hx + 3, hy - 5, 0xff9fb0);
+      p.rect(hx - 3, hy - 2, 2, 2, 0xfff06a).set(hx - 2, hy - 2, INK).set(hx - 2, hy - 1, INK);
+      p.rect(hx + 1, hy - 2, 2, 2, 0xfff06a).set(hx + 2, hy - 2, INK).set(hx + 2, hy - 1, INK);
+      // sorrisão
+      p.rect(hx - 4, hy + 1, 9, 2, 0x2a0a2a);
+      for (let x = hx - 4; x < hx + 5; x++) p.set(x, hy + 1, W);
+      p.set(hx - 5, hy, 0x2a0a2a).set(hx + 5, hy, 0x2a0a2a);
+      // coleira do time
+      p.rect(hx - 4, hy + 4, 7, 1, T.m).set(hx - 1, hy + 5, 0xffd25a);
+      if (s.kind === 'attack' && s.f === 1) for (const dy of [-1, 1, 3]) p.line(hx + 6, hy + dy, hx + 8, hy + dy - 2, W);
+    },
+  },
+
+  // Aranha Gigante: 8 patas finas em "Λ", olhos vermelhos e marca do time nas costas
+  aranha: {
+    w: 30,
+    h: 19,
+    draw: (p, s, T) => {
+      const y = walkBob(s);
+      const BODY = 0x2e1e40;
+      const LEG = 0x6a4a8a;
+      const cx = 13;
+      const atk = s.kind === 'attack' && s.f < 2;
+      for (let j = 3; j >= 0; j--)
+        for (const dir of [-1, 1]) {
+          const k = s.kind === 'walk' ? (((s.f + j + (dir > 0 ? 1 : 0)) % 2) * 2 - 1) : 0;
+          const raise = atk && dir > 0 && j === 0 ? -4 : 0;
+          const bx = cx + dir * 2;
+          const by = 9 + j + y;
+          const kx = cx + dir * (5 + j * 2.4);
+          const ky = 3 + j * 1.3 + k + y + raise;
+          const fx = cx + dir * (8 + j * 3.2) + (dir > 0 ? 2 : 0);
+          const fy = 17 + raise;
+          const c = j % 2 ? LEG : lighter(LEG, 0.1);
+          p.line(bx, by, Math.round(kx), Math.round(ky), c);
+          p.line(Math.round(kx), Math.round(ky), Math.round(fx), fy, c);
+          p.set(Math.round(kx), Math.round(ky), lighter(LEG, 0.3));
+        }
+      orb(p, cx - 1, 10 + y, 6, 4.8, BODY);
+      // marca do time (ampulheta)
+      p.poly([[cx - 3, 7 + y], [cx + 1, 7 + y], [cx - 1, 10 + y]], T.m);
+      p.poly([[cx - 3, 13 + y], [cx + 1, 13 + y], [cx - 1, 10 + y]], T.m);
+      p.set(cx - 2, 8 + y, T.l);
+      // cabeça
+      const hx = cx + 6 + (atk ? 1 : 0);
+      orb(p, hx, 11 + y, 3.2, 2.8, lighter(BODY, 0.1));
+      for (const [x, yy] of [[hx - 1, 9], [hx + 1, 9], [hx, 11], [hx + 2, 11]]) p.set(x, yy + y, 0xff3a4a);
+      p.set(hx - 1, 9 + y, 0xffb0b8);
+      const bite = s.kind === 'attack' && s.f === 1 ? 2 : 0;
+      p.rect(hx + 1 + bite, 13 + y, 1, 2, W).rect(hx + 3 + bite, 13 + y, 1, 2, W);
+    },
+  },
+
+  // Poste Apagado: ferro, chama verde e fita do time
   poste: {
     w: 15,
-    h: 28,
-    draw: (p, f, atk) => {
-      const IRON = 0x3a3044;
-      p.rect(3, 25, 9, 3, 0x2a2033);
-      for (let y = 9; y < 25; y++) p.rect(6 + Math.round(Math.sin(y * 0.2)), y, 3, 1, IRON);
-      p.rect(5, 18, 5, 1, lighter(IRON, 0.1));
-      p.poly([[3, 9], [12, 9], [7.5, 4]], 0x2a2033);
-      p.rect(4, 9, 7, 5, 0x1f3a2a);
-      p.frameRect(4, 9, 7, 5, IRON);
-      const on = atk || f !== 2;
-      p.ball(7.5, 11.5, 2, 1.8, on ? 0xb6ff8a : 0x4a6a3a, { shine: false });
-      if (on) p.set(7, 11, 0xefffd6);
-      // corvo
-      const head = f >= 2 ? 1 : 0;
-      p.ball(8, 2, 2.4, 1.8, 0x120a18, { shine: false });
-      p.ball(6 + head, 0.8, 1.4, 1.2, 0x120a18, { shine: false });
-      p.set(4 + head * 3, 1, 0x8a7a50).set(6 + head, 0, 0xff4a5a);
+    h: 32,
+    draw: (p, s, T) => {
+      const flare = s.kind === 'attack' ? [1, 2, 1][s.f] : 0;
+      slab(p, 3, 28, 9, 4, 0x5a5078);
+      slab(p, 4, 26, 7, 2, 0x6a6088);
+      slab(p, 6, 10, 3, 17, 0x3a3050);
+      p.set(7, 12, 0x5a5078).set(7, 18, 0x5a5078);
+      p.rect(5, 15, 5, 2, T.m).set(5, 15, T.l);
+      p.line(9, 17, 11, 20, T.m).line(5, 17, 4, 20, T.d);
+      p.rect(3, 3, 9, 1, 0x2a2238);
+      p.poly([[3, 3], [7.5, 0], [12, 3]], 0x2a2238);
+      slab(p, 4, 4, 7, 6, 0x2a2238);
+      const g = flare ? 0xc8ffd8 : s.f % 2 ? 0x7dffb0 : 0x5ae090;
+      p.rect(5, 5, 5, 4, g);
+      p.rect(7, 4, 1, 6, 0x2a2238);
+      p.set(6, 6, W);
+      p.rect(5, 10, 5, 1, 0x2a2238);
+      if (flare === 2) for (const [dx, dy] of [[-2, 6], [13, 6], [7, -2], [0, 1], [14, 1]]) p.set(dx, dy, 0xc8ffd8);
     },
   },
 
-  // Sonâmbulo: flutuando de braços esticados, olhos fechados, touca longa e ursinho
+  // Sonâmbulo: camisolão, braços esticados, olhos fechados, arrastando o ursinho
   sonambulo: {
-    w: 22,
-    h: 26,
-    draw: (p, f, atk) => {
-      const y = -[0, 1, 1, 0][f];
-      const GOWN = 0xf0e6d0;
-      p.poly([[6, 9 + y], [14, 9 + y], [16, 22 + y], [4, 22 + y]], GOWN);
-      for (let yy = 9; yy < 22; yy++) for (let x = 11; x < 17; x++) if (p.get(x, yy + y) === GOWN) p.set(x, yy + y, darker(GOWN, 0.08));
-      p.rect(4, 21 + y, 13, 1, darker(GOWN, 0.12));
-      // pés descalços pendurados
-      p.rect(7, 22 + y, 2, 2, SK).rect(11, 22 + y, 2, 2, SK);
-      // braços esticados para a frente
-      const ext = atk ? 3 : 0;
-      p.rect(0 - ext, 11 + y, 7 + ext, 2, GOWN).rect(13, 11 + y, 7 + ext, 2, GOWN);
-      p.ball(0 - ext, 12 + y, 1.4, 1.4, SK, { shine: false }).ball(20 + ext, 12 + y, 1.4, 1.4, SK, { shine: false });
-      p.ball(10, 6 + y, 3.8, 3.8, SK);
-      // olhos fechados
-      p.rect(8, 6 + y, 2, 1, 0x5a4a6a).rect(11, 6 + y, 2, 1, 0x5a4a6a);
-      // touca comprida
-      p.poly([[6, 4 + y], [14, 4 + y], [12, 1 + y], [7, 0 + y], [17, -2 + y + (f % 2)]], 0x9a8ad0);
-      p.rect(6, 3 + y, 9, 2, lighter(0x9a8ad0, 0.12));
+    w: 24,
+    h: 31,
+    draw: (p, s, T) => {
+      const sway = s.kind === 'walk' ? [0, 1, 0, -1][s.f] : 0;
+      const y = breathe(s);
+      const GOWN = 0xf0e6d4;
+      const [a, b] = stride(s);
+      p.rect(8 + a / 2, 26, 2, 4, SK).rect(12 + b / 2, 26, 2, 4, SK);
       // ursinho arrastado
-      p.ball(19, 18 + y, 2, 2.4, 0xc58b5b, { shine: false });
-      p.ball(19, 15 + y, 1.6, 1.6, 0xc58b5b, { shine: false });
-      p.line(19, 13 + y, 19, 14 + y, 0xc58b5b);
+      const swing = s.kind === 'attack' ? [0, -8, -3][s.f] : 0;
+      orb(p, 3, 24 + swing / 2, 2.8, 3.2, 0xb07a50);
+      orb(p, 3, 20 + swing, 2.4, 2.2, 0xb07a50);
+      p.set(2, 18 + swing, 0xb07a50).set(4, 18 + swing, 0xb07a50).set(3, 20 + swing, INK);
+      p.line(4, 22 + swing / 2, 7, 18 + y, SK);
+      // camisolão
+      p.poly([[8 + sway, 11 + y], [15 + sway, 11 + y], [17, 26], [6, 26]], GOWN);
+      for (let yy = 12; yy < 26; yy++) p.set(16, yy, darker(GOWN, 0.15));
+      p.rect(6, 25, 12, 1, darker(GOWN, 0.2));
+      for (const yy of [15, 20]) p.rect(10 + sway, yy, 1, 1, 0xc8b8e8);
+      // braços esticados
+      const ay = s.kind === 'attack' ? 11 : 12;
+      p.rect(14 + sway, ay + y, 8, 2, GOWN).rect(14 + sway, ay + 1 + y, 8, 1, darker(GOWN, 0.15));
+      p.rect(22 + sway, ay + y, 2, 2, SK);
+      // cabeça de olhos fechados, babando
+      orb(p, 12 + sway, 7 + y, 4.2, 4, SK);
+      p.rect(13 + sway, 7 + y, 2, 1, 0x5a3a2a).rect(10 + sway, 7 + y, 2, 1, 0x5a3a2a);
+      p.set(14 + sway, 10 + y, 0x9ad8ff).set(14 + sway, 11 + y, 0x9ad8ff);
+      p.rect(8 + sway, 4 + y, 3, 3, 0x7a4a30);
+      // touca do time
+      p.rect(7 + sway, 3 + y, 10, 2, W);
+      p.poly([[8 + sway, 3 + y], [16 + sway, 3 + y], [12 + sway, 0 + y]], T.m);
+      p.line(9 + sway, 1 + y, 5 + sway, 2 + y, T.m).line(5 + sway, 2 + y, 4 + sway, 5 + y, T.m);
+      p.set(4 + sway, 6 + y, W).set(3 + sway, 6 + y, W);
+      if (s.kind === 'attack' && s.f === 1) p.star(1, 11, 2, 0xffe27a);
     },
   },
 };
 
+// ---------------- quadros prontos (com cache) ----------------
+
 const cache = new Map<string, HTMLCanvasElement>();
 
-export function unitFrame(cardId: string, side: Side, state: UnitState, frame: number, flip: boolean, line: Color = TEAM_LINE[side]): HTMLCanvasElement {
+export function unitFrame(cardId: string, side: Side, state: UnitState, frame: number, flip: boolean, line: Color = INK): HTMLCanvasElement {
   const d = DESIGNS[cardId] ?? DESIGNS.carneirinho;
-  const f = state === 'idle' ? 0 : state === 'attack' ? 1 + (frame % 2) * 2 : frame % 4;
-  const key = `${cardId}|${line}|${state}|${f}|${flip}`;
+  const f = state === 'idle' ? frame % 2 : state === 'attack' ? Math.min(2, Math.max(0, frame)) : ((frame % 4) + 4) % 4;
+  const key = `${cardId}|${side}|${state}|${f}|${flip}|${line}`;
   let c = cache.get(key);
   if (!c) {
-    // margem de 4 px: alguns desenhos usam coordenadas negativas (braços, chifres, rabo)
-    const tmp = new PixelCanvas(d.w + 8, d.h + 6);
-    tmp.ox = 4;
-    tmp.oy = 4;
-    d.draw(tmp, f, state === 'attack');
+    const tmp = new PixelCanvas(d.w + 10, d.h + 8);
+    tmp.ox = 5;
+    tmp.oy = 5;
+    d.draw(tmp, { kind: state, f }, TEAM_PAL[side]);
     tmp.ox = 0;
     tmp.oy = 0;
-    const p = new PixelCanvas(d.w + 10, d.h + 8);
+    const p = new PixelCanvas(d.w + 12, d.h + 10);
     p.blit(tmp, 1, 1, flip);
     p.outline(line);
     c = p.toCanvas();
@@ -286,4 +448,22 @@ export function unitFrame(cardId: string, side: Side, state: UnitState, frame: n
 /** altura útil do sprite (para posicionar a barra de vida) */
 export function unitHeight(cardId: string): number {
   return (DESIGNS[cardId] ?? DESIGNS.carneirinho).h;
+}
+
+/** silhueta branca do quadro (pisca ao levar dano) */
+const flashCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+export function flashOf(img: HTMLCanvasElement): HTMLCanvasElement {
+  let c = flashCache.get(img);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext('2d')!;
+    g.drawImage(img, 0, 0);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, c.width, c.height);
+    flashCache.set(img, c);
+  }
+  return c;
 }

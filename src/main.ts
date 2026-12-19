@@ -8,6 +8,7 @@ import { showApp, type AppNav, type Tab } from './ui/app';
 import { startBattle } from './ui/battleScreen';
 import { showOnboarding } from './ui/onboarding';
 import { randomLook } from './pixel/guardian';
+import { showSpriteSheet } from './ui/devSprites';
 
 installUiKit();
 const root = document.getElementById('app')!;
@@ -41,7 +42,8 @@ function play(arenaId: number, demo = false): void {
 // ?tab=loja|cartas|jogar|missoes|perfil abre o menu numa aba; ?novo mostra de novo a criação de perfil.
 const params = new URLSearchParams(window.location.search);
 const first = loadSave();
-if (params.has('arena')) play(Number(params.get('arena')) || 1, params.has('demo'));
+if (params.has('sprites')) showSpriteSheet(root);
+else if (params.has('arena')) play(Number(params.get('arena')) || 1, params.has('demo'));
 else if (!first.profileDone || params.has('novo')) {
   // começo da jornada: título → entrar → criar o Guardião
   if (!first.profileDone) first.look = randomLook();

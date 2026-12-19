@@ -266,7 +266,14 @@ export function startBattle(
         void slots[i].offsetWidth;
         slots[i].classList.add('enter');
       }
-      slots[i].classList.toggle('poor', s.energy < card.cost || phase !== 'play');
+      const poor = s.energy < card.cost || phase !== 'play';
+      // quando a carta fica "pronta" (energia suficiente), dá um pulinho
+      if (!poor && slots[i].classList.contains('poor')) {
+        slots[i].classList.remove('ready');
+        void slots[i].offsetWidth;
+        slots[i].classList.add('ready');
+      }
+      slots[i].classList.toggle('poor', poor);
     });
     const next = s.queue[0];
     if (next && next.id !== nextId) {

@@ -2,7 +2,9 @@ import { resolveCard, type Battle } from '../sim/battle';
 import { BOARD_H, BOARD_W, MID } from '../sim/constants';
 import type { CardDef, Unit } from '../sim/types';
 import { TEAM, lampSprite } from './battleArt';
-import { unitFrame, unitHeight, type UnitState } from './units';
+import { flashOf, unitFrame, unitHeight, type UnitState } from './units';
+
+const ATTACK_ANIM = 0.32;
 import { bayer } from './pixel';
 import { BH, BW, BX, BY, NH, NW, T, drawAmbient, renderScene } from './scenery';
 
@@ -16,6 +18,10 @@ interface Track {
   lastCooldown: number;
   attackT: number;
   moving: boolean;
+  lastHp: number;
+  flashT: number;
+  /** direção do golpe (para o tranco) */
+  lungeX: number;
 }
 
 export interface DragPreview {
@@ -174,15 +180,21 @@ export class BattleCanvas {
   private track(u: Unit, dt: number): Track {
     let tr = this.tracks.get(u.id);
     if (!tr) {
-      tr = { x: u.x, y: u.y, flip: u.side === 'enemy', lastCooldown: 0, attackT: 0, moving: false };
+      tr = { x: u.x, y: u.y, flip: u.side === 'enemy', lastCooldown: 0, attackT: 0, moving: false, lastHp: u.hp, flashT: 0, lungeX: 0 };
       this.tracks.set(u.id, tr);
     }
     const dx = u.x - tr.x;
     tr.moving = Math.hypot(dx, u.y - tr.y) > 0.001;
     if (Math.abs(dx) > 0.004) tr.flip = dx < 0;
-    if (u.cooldown > tr.lastCooldown + 0.05) tr.attackT = 0.2;
+    if (u.cooldown > tr.lastCooldown + 0.05) {
+      tr.attackT = ATTACK_ANIM;
+      tr.lungeX = tr.flip ? -1 : 1;
+    }
     tr.lastCooldown = u.cooldown;
     tr.attackT = Math.max(0, tr.attackT - dt);
+    if (u.hp < tr.lastHp - 0.5) tr.flashT = 0.1;
+    tr.lastHp = u.hp;
+    tr.flashT = Math.max(0, tr.flashT - dt);
     tr.x = u.x;
     tr.y = u.y;
     return tr;
@@ -192,11 +204,15 @@ export class BattleCanvas {
     const g = this.g;
     const asleep = u.sleepT > 0;
     const state: UnitState = asleep ? 'idle' : tr.attackT > 0 ? 'attack' : tr.moving ? 'walk' : 'idle';
-    const frame = Math.floor(t * (u.troop.speed > 1.2 ? 10 : 7) + u.id * 1.7);
+    // ataque em 3 tempos: prepara, golpe, recua
+    const ak = 1 - tr.attackT / ATTACK_ANIM;
+    const frame =
+      state === 'attack' ? (ak < 0.3 ? 0 : ak < 0.65 ? 1 : 2) : state === 'idle' ? Math.floor(t * 1.6 + u.id * 0.7) : Math.floor(t * (u.troop.speed > 1.2 ? 10 : 7) + u.id * 1.7);
     const img = unitFrame(u.card.id, u.side, state, frame, tr.flip);
+    const lunge = state === 'attack' && frame === 1 ? tr.lungeX * 2 : 0;
     const h = unitHeight(u.card.id);
     const float = u.flying ? 6 + Math.round(Math.sin(t * 4 + u.id)) : 0;
-    const x = Math.round(p.x - img.width / 2);
+    const x = Math.round(p.x - img.width / 2) + lunge;
     const y = Math.round(p.y - (h + 5) - float);
 
     // surgindo: aparece suave subindo do chão (sem piscar)
@@ -215,7 +231,7 @@ export class BattleCanvas {
     }
 
     if (u.hidden) g.globalAlpha = 0.4 + Math.sin(t * 6) * 0.1;
-    g.drawImage(img, x, y);
+    g.drawImage(tr.flashT > 0 ? flashOf(img) : img, x, y);
     g.globalAlpha = 1;
 
     // teia (lentidão)

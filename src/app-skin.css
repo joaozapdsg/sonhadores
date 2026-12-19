@@ -607,3 +607,16 @@
 .deck-info-card { margin: 12px 0 4px; padding: 10px 12px; }
 .b-wing { position: absolute; image-rendering: pixelated; pointer-events: none; transition: opacity 0.8s; }
 .b-stage.wing-swap .b-wing { opacity: 0; }
+
+/* cartas: brilho de coleção nas raras e pulinho quando a carta fica pronta */
+.pmini.rara::after, .pmini.epica::after, .pmini.lendaria::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 2;
+  background: linear-gradient(115deg, transparent 42%, rgba(255, 255, 255, 0.38) 49%, rgba(200, 240, 255, 0.18) 53%, transparent 60%);
+  background-size: 320% 100%; background-repeat: no-repeat; animation: foil 4.5s ease-in-out infinite;
+  mix-blend-mode: screen;
+}
+.pmini.epica::after { animation-duration: 3.6s; background-image: linear-gradient(115deg, transparent 40%, rgba(255, 200, 255, 0.4) 48%, rgba(180, 230, 255, 0.3) 53%, transparent 62%); }
+.pmini.lendaria::after { animation-duration: 3s; background-image: linear-gradient(115deg, transparent 38%, rgba(255, 240, 160, 0.5) 47%, rgba(255, 180, 230, 0.3) 53%, transparent 64%); }
+@keyframes foil { 0%, 55% { background-position: 130% 0; } 100% { background-position: -30% 0; } }
+.b-slot.ready .pmini { animation: card-ready 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.6); }
+@keyframes card-ready { 40% { transform: translateY(calc(var(--hand-s) * -7px)) scale(1.06); filter: brightness(1.35); } }

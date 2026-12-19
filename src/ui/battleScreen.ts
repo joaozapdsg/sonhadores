@@ -1,0 +1,362 @@
+import { getArena } from '../data/arenas';
+import { BattleCanvas, type DragPreview } from '../pixel/battleCanvas';
+import { NH, NW } from '../pixel/scenery';
+import { Bot, DIFFICULTIES } from '../sim/bot';
+import { HAND_SIZE, KO_BONUS, LAMP_HP } from '../sim/constants';
+import { Match, type Decks, type RoundResult } from '../sim/match';
+import type { Layer, Winner } from '../sim/types';
+import { h } from './dom';
+import { pixelMini } from './pixelCard';
+import { SheepMeter } from '../pixel/sheepMeter';
+
+const STEP = 1 / 30;
+const LAYER_NAME: Record<Layer, string> = { sonho: 'Sonho', pesadelo: 'Pesadelo' };
+
+export interface BattleResult {
+  winner: Winner;
+  arenaId: number;
+  rounds: RoundResult[];
+  total: { player: number; enemy: number };
+  kos: number;
+  lucidPlayed: number;
+  lampDamage: number;
+}
+
+type Phase = 'intro' | 'play' | 'roundEnd' | 'transition' | 'done';
+
+export function startBattle(
+  root: HTMLElement,
+  arenaId: number,
+  demo: boolean,
+  decks: { player: Decks; enemy: Decks },
+  onEnd: (r: BattleResult) => void,
+  onQuit: () => void,
+): () => void {
+  const arena = getArena(arenaId);
+  const match = new Match(arena, decks);
+  let lucidPlayed = 0;
+  let lampDamage = 0;
+  let battle = match.battle;
+  let bot = new Bot(battle, 'enemy', DIFFICULTIES.desperto);
+  let demoBot = demo ? new Bot(battle, 'player', DIFFICULTIES.desperto) : null;
+  const view = new BattleCanvas(battle);
+  const nRounds = arena.rounds.length;
+
+  // ---------- DOM ----------
+  const timer = h('div', 'b-timer outline-px', '1:30');
+  const roundTag = h('div', 'b-round');
+  const timerSub = h('div', 'b-timer-sub');
+  const enemyScore = h('div', 'b-score');
+  const playerScore = h('div', 'b-score');
+  const quit = h('button', 'px-btn small b-quit', '✕');
+  quit.addEventListener('click', () => {
+    cleanup();
+    onQuit();
+  });
+  const top = h('header', 'b-top', [
+    h('div', 'b-side enemy', [h('b', '', 'Bot'), h('small', '', DIFFICULTIES.desperto.name), enemyScore]),
+    h('div', 'b-clock', [roundTag, timer, timerSub]),
+    h('div', 'b-side player', [h('b', '', 'Você'), h('small', '', `Arena ${arena.id} · ${arena.name}`), playerScore]),
+  ]);
+
+  const labels = h('div', 'b-labels');
+  const board = h('div', 'b-board', [view.canvas, labels]);
+  const banner = h('div', 'b-banner');
+  const stage = h('div', 'b-stage', [board, banner]);
+
+  // Sono: carneirinhos pulando a cerca
+  const sheep = new SheepMeter();
+  const energyNum = h('div', 'b-sheep-num outline-px', '5');
+  const energy = h('div', 'b-sheep', [sheep.canvas, energyNum]);
+
+  // mão em leque + montinho com a próxima carta
+  const fan = h('div', 'b-fan');
+  const slots: HTMLElement[] = [];
+  for (let i = 0; i < HAND_SIZE; i++) {
+    const slot = h('div', 'b-slot');
+    const mid = (HAND_SIZE - 1) / 2;
+    slot.style.setProperty('--rot', `${(i - mid) * 7}deg`);
+    slot.style.setProperty('--ty', `${Math.pow(Math.abs(i - mid), 2) * 5}px`);
+    slot.style.zIndex = String(i + 1);
+    slot.addEventListener('pointerdown', (ev) => beginDrag(i, ev));
+    slots.push(slot);
+    fan.appendChild(slot);
+  }
+  const nextSlot = h('div', 'b-pile-top');
+  const pile = h('div', 'b-pile', [h('i', 'b-pile-back'), h('i', 'b-pile-back'), nextSlot, h('small', '', 'Próxima')]);
+  const hand = h('footer', 'b-hand', [energy, h('div', 'b-hand-row', [fan, pile])]);
+  const toast = h('div', 'b-toast');
+  const floating = h('div', 'b-floating');
+  const screen = h('div', 'screen battle', [top, stage, hand, toast, floating, quit]);
+  root.replaceChildren(screen);
+
+  // ---------- escala do campo ----------
+  let scale = 3;
+  function layout(): void {
+    const w = stage.clientWidth;
+    const hgt = stage.clientHeight;
+    const s = Math.min(w / NW, hgt / NH);
+    const f = Math.floor(s);
+    scale = f >= 2 && f / s > 0.86 ? f : s;
+    view.canvas.style.width = `${NW * scale}px`;
+    view.canvas.style.height = `${NH * scale}px`;
+    board.style.setProperty('--k', String(scale));
+    // leque: 4 cartas sobrepostas (~36px cada) + montinho
+    const cardS = Math.min(2.4, (window.innerHeight * 0.15) / 58, Math.max(1.3, (Math.min(window.innerWidth, 520) - 120) / (HAND_SIZE * 33 + 36)));
+    screen.style.setProperty('--hand-s', cardS.toFixed(3));
+    screen.style.setProperty('--hand-h', `${hand.offsetHeight}px`);
+  }
+  const ro = new ResizeObserver(layout);
+  ro.observe(stage);
+  layout();
+
+  // ---------- arrastar cartas ----------
+  let dragIndex: number | null = null;
+  let drag: DragPreview | null = null;
+  let touchOffset = 0;
+
+  function boardAt(clientX: number, clientY: number) {
+    const r = view.canvas.getBoundingClientRect();
+    const nx = ((clientX - r.left) / r.width) * NW;
+    const ny = ((clientY - touchOffset - r.top) / r.height) * NH;
+    return view.toBoard(nx, ny);
+  }
+
+  function beginDrag(i: number, ev: PointerEvent): void {
+    if (phase !== 'play' || demo) return;
+    ev.preventDefault();
+    const card = battle.sides.player.hand[i];
+    if (!card) return;
+    dragIndex = i;
+    touchOffset = ev.pointerType === 'touch' ? 34 : 0;
+    drag = { card, at: null, ok: false };
+    floating.replaceChildren(pixelMini(card));
+    floating.style.display = 'block';
+    slots[i].classList.add('dragging');
+    moveDrag(ev);
+    window.addEventListener('pointermove', moveDrag);
+    window.addEventListener('pointerup', endDrag, { once: true });
+    window.addEventListener('pointercancel', endDrag, { once: true });
+  }
+
+  function moveDrag(ev: PointerEvent): void {
+    if (dragIndex === null || !drag) return;
+    const at = boardAt(ev.clientX, ev.clientY);
+    const overHand = ev.clientY > hand.getBoundingClientRect().top - 6;
+    drag.at = at && !overHand ? at : null;
+    drag.ok = !!drag.at && !battle.canPlay('player', dragIndex, drag.at.x, drag.at.y);
+    floating.style.display = drag.at ? 'none' : 'block';
+    floating.style.left = `${ev.clientX}px`;
+    floating.style.top = `${ev.clientY}px`;
+  }
+
+  function endDrag(): void {
+    window.removeEventListener('pointermove', moveDrag);
+    window.removeEventListener('pointerup', endDrag);
+    window.removeEventListener('pointercancel', endDrag);
+    if (dragIndex === null) return;
+    const i = dragIndex;
+    const at = drag?.at;
+    dragIndex = null;
+    drag = null;
+    slots[i].classList.remove('dragging');
+    floating.style.display = 'none';
+    if (at && phase === 'play') {
+      const card = battle.sides.player.hand[i];
+      const err = battle.playCard('player', i, at.x, at.y);
+      if (err) showToast(err);
+      else if (card?.layer === 'lucida') lucidPlayed++;
+    }
+  }
+
+  let toastTimer = 0;
+  function showToast(msg: string): void {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.remove('show'), 1300);
+  }
+
+  function showBanner(title: string, sub: string, cls: string, ms: number): void {
+    banner.className = `b-banner show ${cls}`;
+    banner.replaceChildren(h('b', '', title), h('small', '', sub));
+    window.setTimeout(() => banner.classList.remove('show'), ms);
+  }
+
+  // ---------- HUD ----------
+  let handIds: string[] = [];
+  let nextId = '';
+  function syncHand(): void {
+    const s = battle.sides.player;
+    s.hand.forEach((card, i) => {
+      if (handIds[i] !== card.id) {
+        handIds[i] = card.id;
+        slots[i].replaceChildren(pixelMini(card));
+        // a carta nova sai voando do montinho até o lugar dela no leque
+        const from = nextSlot.getBoundingClientRect();
+        const to = slots[i].getBoundingClientRect();
+        slots[i].style.setProperty('--fx', `${from.left + from.width / 2 - (to.left + to.width / 2)}px`);
+        slots[i].style.setProperty('--fy', `${from.top + from.height / 2 - (to.top + to.height / 2)}px`);
+        slots[i].classList.remove('enter');
+        void slots[i].offsetWidth;
+        slots[i].classList.add('enter');
+      }
+      slots[i].classList.toggle('poor', s.energy < card.cost || phase !== 'play');
+    });
+    const next = s.queue[0];
+    if (next && next.id !== nextId) {
+      nextId = next.id;
+      nextSlot.replaceChildren(pixelMini(next));
+    }
+    const preview = drag?.ok ? drag.card.cost : 0;
+    sheep.draw(s.energy, performance.now() / 1000, battle.doubleEnergy && phase === 'play', preview);
+    energyNum.textContent = String(Math.floor(s.energy));
+  }
+
+  function syncTop(): void {
+    const t = Math.ceil(battle.timeLeft);
+    timer.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+    timer.classList.toggle('danger', t <= 10);
+    roundTag.textContent = nRounds > 1 ? `Rodada ${match.round + 1}/${nRounds} · ${LAYER_NAME[battle.layer]}` : LAYER_NAME[battle.layer];
+    roundTag.className = `b-round ${battle.layer}`;
+    timerSub.textContent = battle.doubleEnergy && phase === 'play' ? 'Sono ×2' : '';
+    const live = phase === 'play' || phase === 'roundEnd';
+    const cur = (side: 'player' | 'enemy') => match.total(side) + (live && match.results.length === match.round ? battle.score(side) : 0);
+    enemyScore.textContent = String(cur('enemy'));
+    playerScore.textContent = String(cur('player'));
+  }
+
+  // números de vida das Lamparinas
+  let lampLabels: { el: HTMLElement; side: 'player' | 'enemy'; last: number }[] = [];
+  function buildLampLabels(): void {
+    labels.replaceChildren();
+    lampLabels = battle.lamps.map((l) => {
+      const el = h('div', `b-lamp-hp ${l.side}`);
+      const pos = view.toNative(l.x, l.y);
+      el.style.left = `calc(var(--k) * ${pos.x}px)`;
+      el.style.top = `calc(var(--k) * ${pos.y - 25}px)`;
+      labels.appendChild(el);
+      return { el, side: l.side, last: -1 };
+    });
+  }
+  function syncLabels(): void {
+    labels.classList.toggle('hidden', phase === 'transition' || view.transitioning);
+    for (const x of lampLabels) {
+      const l = battle.lampOf(x.side);
+      const hp = Math.ceil(l.hp);
+      if (hp === x.last) continue;
+      x.last = hp;
+      x.el.textContent = hp > 0 ? String(hp) : 'Apagada';
+      x.el.classList.toggle('dead', hp <= 0);
+      if (hp > 0 && hp < l.maxHp) {
+        x.el.classList.remove('hit');
+        void x.el.offsetWidth;
+        x.el.classList.add('hit');
+      }
+    }
+  }
+  buildLampLabels();
+
+  // ---------- fases ----------
+  let phase: Phase = 'intro';
+  let phaseT = 0;
+  showBanner(nRounds > 1 ? `Rodada 1 · ${LAYER_NAME[battle.layer]}` : LAYER_NAME[battle.layer], nRounds > 1 ? 'Os pontos das duas rodadas somam' : 'Apague a Lamparina inimiga', battle.layer, 1700);
+
+  function endRound(): void {
+    lampDamage += Math.max(0, LAMP_HP - battle.lampOf('enemy').hp);
+    const r = match.closeRound();
+    phase = 'roundEnd';
+    phaseT = 0;
+    const ko = r.ko === 'player' ? `Apagão! +${KO_BONUS}` : r.ko === 'enemy' ? 'Sua Lamparina apagou' : 'Fim da rodada';
+    showBanner(ko, `Você ${r.score.player}  ·  ${r.score.enemy} Bot`, r.ko === 'player' ? 'win' : r.ko === 'enemy' ? 'lose' : battle.layer, 2400);
+    if (dragIndex !== null) endDrag();
+  }
+
+  function startNextRound(): void {
+    battle = match.nextRound();
+    bot = new Bot(battle, 'enemy', DIFFICULTIES.desperto);
+    demoBot = demo ? new Bot(battle, 'player', DIFFICULTIES.desperto) : null;
+    view.setBattle(battle);
+    handIds = [];
+    nextId = '';
+    buildLampLabels();
+    phase = 'transition';
+    phaseT = 0;
+    banner.className = 'b-banner show rot';
+    banner.replaceChildren(h('b', '', 'O sonho está apodrecendo...'), h('small', '', `Rodada ${match.round + 1} · ${LAYER_NAME[battle.layer]}`));
+  }
+
+  // atalho de desenvolvimento: ?debug expõe a rodada no console (window.__battle)
+  if (new URLSearchParams(window.location.search).has('debug')) {
+    (window as unknown as { __match: Match; __battle: () => unknown }).__match = match;
+    (window as unknown as { __battle: () => unknown }).__battle = () => battle;
+  }
+
+  // ---------- loop ----------
+  let raf = 0;
+  let last = performance.now();
+  let acc = 0;
+  const t0 = performance.now();
+
+  function frame(now: number): void {
+    const dt = Math.min((now - last) / 1000, 0.25);
+    last = now;
+    phaseT += dt;
+
+    if (phase === 'intro' && phaseT > 1.7) phase = 'play';
+    if (phase === 'play') {
+      acc += dt;
+      while (acc >= STEP) {
+        bot.update(STEP);
+        demoBot?.update(STEP);
+        battle.step(STEP);
+        acc -= STEP;
+      }
+      if (battle.ended) endRound();
+    } else acc = 0;
+    if (phase === 'roundEnd' && phaseT > 2.6) {
+      if (match.finished) {
+        phase = 'done';
+        finish();
+        return;
+      }
+      startNextRound();
+    }
+    if (phase === 'transition' && !view.transitioning && phaseT > 2.4) {
+      phase = 'intro';
+      phaseT = 0;
+      showBanner(`Rodada ${match.round + 1} · ${LAYER_NAME[battle.layer]}`, 'Agora vale o deck do Pesadelo', battle.layer, 1700);
+    }
+
+    view.draw(Math.max(0, now - t0) / 1000, dt, drag);
+    syncHand();
+    syncTop();
+    syncLabels();
+    raf = requestAnimationFrame(frame);
+  }
+  raf = requestAnimationFrame(frame);
+
+  function finish(): void {
+    const r: BattleResult = {
+      winner: match.winner,
+      arenaId,
+      rounds: match.results,
+      total: { player: match.total('player'), enemy: match.total('enemy') },
+      kos: match.results.filter((x) => x.ko === 'player').length,
+      lucidPlayed,
+      lampDamage,
+    };
+    cleanup();
+    onEnd(r);
+  }
+
+  function cleanup(): void {
+    cancelAnimationFrame(raf);
+    ro.disconnect();
+    window.removeEventListener('pointermove', moveDrag);
+    window.removeEventListener('pointerup', endDrag);
+    window.removeEventListener('pointercancel', endDrag);
+  }
+
+  return cleanup;
+}

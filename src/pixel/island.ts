@@ -1,0 +1,812 @@
+import { INK, PixelCanvas, bayer, darker, lighter, mix, rng, type Color } from './pixel';
+
+// A Ilha do Guardião: arte (chão, penhasco, construções, portais, Guardião) e o mapa de onde dá pra andar.
+// Coordenadas em pixels nativos do mundo (escala 3× no celular).
+
+export const WW = 220;
+export const WH = 340;
+
+// ------------------------------------------------------------------
+// layout
+// ------------------------------------------------------------------
+
+export type PlaceId = 'casa' | 'correio' | 'loja' | 'missoes' | 'cartas' | 'poco' | 'arena-1' | 'arena-2';
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PlaceDef {
+  id: PlaceId;
+  /** âncora do sprite: centro da base */
+  ax: number;
+  ay: number;
+  /** onde o Guardião para para entrar */
+  door: [number, number];
+  /** área de toque (mundo) */
+  hit: Rect;
+  solid: Rect[];
+}
+
+export const PLACES: PlaceDef[] = [
+  { id: 'casa', ax: 110, ay: 96, door: [110, 101], hit: { x: 84, y: 46, w: 52, h: 52 }, solid: [{ x: 86, y: 73, w: 48, h: 23 }] },
+  { id: 'correio', ax: 144, ay: 102, door: [144, 107], hit: { x: 137, y: 86, w: 14, h: 18 }, solid: [{ x: 142, y: 99, w: 4, h: 3 }] },
+  { id: 'cartas', ax: 44, ay: 130, door: [44, 135], hit: { x: 28, y: 72, w: 32, h: 60 }, solid: [{ x: 30, y: 113, w: 28, h: 17 }] },
+  { id: 'missoes', ax: 180, ay: 136, door: [180, 141], hit: { x: 165, y: 104, w: 30, h: 34 }, solid: [{ x: 168, y: 130, w: 24, h: 6 }] },
+  { id: 'loja', ax: 48, ay: 200, door: [50, 206], hit: { x: 25, y: 160, w: 46, h: 42 }, solid: [{ x: 28, y: 183, w: 40, h: 17 }] },
+  { id: 'poco', ax: 110, ay: 180, door: [110, 185], hit: { x: 99, y: 158, w: 22, h: 24 }, solid: [{ x: 101, y: 171, w: 18, h: 9 }] },
+  { id: 'arena-1', ax: 78, ay: 268, door: [78, 274], hit: { x: 60, y: 226, w: 36, h: 44 }, solid: [{ x: 63, y: 254, w: 30, h: 14 }] },
+  { id: 'arena-2', ax: 142, ay: 268, door: [142, 274], hit: { x: 124, y: 226, w: 36, h: 44 }, solid: [{ x: 127, y: 254, w: 30, h: 14 }] },
+];
+
+export const LAMPS: [number, number][] = [
+  [98, 124],
+  [122, 124],
+  [92, 228],
+  [128, 228],
+  [76, 182],
+  [150, 160],
+];
+export const SIGN: [number, number] = [110, 236];
+export const START: [number, number] = [110, 114];
+export const POND = { x: 168, y: 210, rx: 18, ry: 9 };
+export const GARDEN: Rect = { x: 122, y: 112, w: 30, h: 16 };
+export const SHEEP_AREAS: Rect[] = [
+  { x: 160, y: 228, w: 28, h: 16 },
+  { x: 66, y: 140, w: 28, h: 16 },
+];
+
+const PATHS: [number, number][][] = [
+  [[110, 98], [110, 176]],
+  [[110, 174], [50, 206]],
+  [[110, 174], [180, 141]],
+  [[110, 114], [80, 120], [44, 135]],
+  [[110, 112], [144, 107]],
+  [[110, 174], [110, 214], [80, 246], [78, 274]],
+  [[110, 214], [140, 246], [142, 274]],
+  [[110, 174], [148, 200]],
+];
+
+// ------------------------------------------------------------------
+// utilidades
+// ------------------------------------------------------------------
+
+const hash = (i: number, j: number) => {
+  const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+function vnoise(x: number, y: number): number {
+  const i = Math.floor(x);
+  const j = Math.floor(y);
+  const fx = x - i;
+  const fy = y - j;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fy * fy * (3 - 2 * fy);
+  const a = hash(i, j) + (hash(i + 1, j) - hash(i, j)) * u;
+  const b = hash(i, j + 1) + (hash(i + 1, j + 1) - hash(i, j + 1)) * u;
+  return a + (b - a) * v;
+}
+function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(px - ax - dx * t, py - ay - dy * t);
+}
+function pathDist(x: number, y: number): number {
+  let d = Infinity;
+  for (const pl of PATHS) for (let i = 0; i < pl.length - 1; i++) d = Math.min(d, segDist(x, y, pl[i][0], pl[i][1], pl[i + 1][0], pl[i + 1][1]));
+  d = Math.min(d, Math.hypot(x - 110, y - 178) - 11); // praça
+  return d;
+}
+
+const CX = 110;
+const CY = 165;
+const RX = 102;
+const RY = 130;
+export function onIsland(x: number, y: number): boolean {
+  const dx = (x + 0.5 - CX) / RX;
+  const dy = (y + 0.5 - CY) / RY;
+  const a = Math.atan2(dy, dx);
+  const r = Math.pow(Math.pow(Math.abs(dx), 2.4) + Math.pow(Math.abs(dy), 2.4), 1 / 2.4);
+  return r < 1 + 0.035 * Math.sin(a * 5 + 0.7) + 0.02 * Math.sin(a * 11 + 2);
+}
+
+function scatter(seed: number, n: number, minGap: number, edgeBias: number, avoid: [number, number][]): [number, number][] {
+  const r = rng(seed);
+  const out: [number, number][] = [];
+  for (let tries = 0; tries < 4000 && out.length < n; tries++) {
+    const x = 8 + Math.floor(r() * (WW - 16));
+    const y = 30 + Math.floor(r() * (WH - 60));
+    if (!onIsland(x - 9, y + 3) || !onIsland(x + 9, y + 3) || !onIsland(x, y + 6) || !onIsland(x, y - 10)) continue;
+    if (pathDist(x, y) < 10) continue;
+    const ex = (x - CX) / RX;
+    const ey = (y - CY) / RY;
+    if (Math.hypot(ex, ey) < edgeBias && r() > 0.15) continue;
+    if (PLACES.some((p) => x > p.hit.x - 8 && x < p.hit.x + p.hit.w + 8 && y > p.hit.y - 4 && y < p.hit.y + p.hit.h + 14)) continue;
+    if (Math.hypot((x - POND.x) / (POND.rx + 10), (y - POND.y) / (POND.ry + 9)) < 1) continue;
+    if (x > GARDEN.x - 8 && x < GARDEN.x + GARDEN.w + 8 && y > GARDEN.y - 4 && y < GARDEN.y + GARDEN.h + 12) continue;
+    if (LAMPS.some(([lx, ly]) => Math.hypot(lx - x, ly - y) < 10)) continue;
+    if (SHEEP_AREAS.some((a) => x > a.x - 6 && x < a.x + a.w + 6 && y > a.y - 2 && y < a.y + a.h + 8)) continue;
+    if ([...out, ...avoid].some(([ox, oy]) => Math.hypot(ox - x, oy - y) < minGap)) continue;
+    out.push([x, y]);
+  }
+  return out;
+}
+
+export const TREES: [number, number, number][] = scatter(7, 22, 17, 0.62, []).map(([x, y], i) => [x, y, i + 1]);
+export const BUSHES: [number, number][] = scatter(31, 16, 11, 0.4, TREES.map(([x, y]) => [x, y]));
+
+// paleta da noite
+const G_DARK = 0x223c4a;
+const G_MID = 0x2d5058;
+const G_BASE = 0x3a6866;
+const G_LIGHT = 0x4f8676;
+const G_TIP = 0x7ab08f;
+const WARM = 0xffd27a;
+
+// ------------------------------------------------------------------
+// chão da ilha (estático)
+// ------------------------------------------------------------------
+
+export interface IslandBase {
+  canvas: HTMLCanvasElement;
+  /** grade de 2×2 px: 1 = dá pra andar */
+  walk: Uint8Array;
+  gw: number;
+  gh: number;
+}
+
+export const CELL = 2;
+
+export function renderIslandBase(): IslandBase {
+  const p = new PixelCanvas(WW, WH);
+  const r = rng(2024);
+
+  // grama
+  for (let y = 0; y < WH; y++)
+    for (let x = 0; x < WW; x++) {
+      if (!onIsland(x, y)) continue;
+      const v = vnoise(x / 9, y / 9) * 0.65 + vnoise(x / 3.5, y / 3.5) * 0.35 + (bayer(x, y) - 0.5) * 0.18;
+      p.set(x, y, v < 0.3 ? G_MID : v < 0.66 ? G_BASE : G_LIGHT);
+    }
+  // tufos
+  for (let i = 0; i < 260; i++) {
+    const x = Math.floor(r() * WW);
+    const y = Math.floor(r() * WH);
+    if (!onIsland(x, y - 1) || !onIsland(x, y + 2)) continue;
+    p.set(x, y - 1, G_TIP).set(x - 1, y, G_LIGHT).set(x + 1, y, G_LIGHT);
+  }
+
+  // caminhos de pedra
+  for (let y = 0; y < WH; y++)
+    for (let x = 0; x < WW; x++) {
+      if (!onIsland(x, y)) continue;
+      const d = pathDist(x, y);
+      const half = 4.2;
+      if (d > half + 0.8) continue;
+      if (d > half - 0.2) {
+        // beirada com grama invadindo
+        if (bayer(x, y) > 0.45) p.set(x, y, 0x5a5078);
+        continue;
+      }
+      const row = Math.floor(y / 3);
+      const sx = x + (row % 2) * 2;
+      const gap = sx % 4 === 0 || y % 3 === 0;
+      const shade = hash(Math.floor(sx / 4), row);
+      const base = shade < 0.33 ? 0x8a80a8 : shade < 0.7 ? 0x9a90b8 : 0xaaa2c8;
+      p.set(x, y, gap ? 0x5a5078 : (sx % 4 === 1 && y % 3 === 1) ? lighter(base, 0.1) : base);
+    }
+
+  // flores e cogumelos brilhantes
+  const FLOWERS = [0xff9fd0, 0xffe27a, 0xc8b6ff, 0xffffff];
+  for (let i = 0; i < 70; i++) {
+    const x = 4 + Math.floor(r() * (WW - 8));
+    const y = 4 + Math.floor(r() * (WH - 8));
+    if (!onIsland(x - 2, y + 3) || !onIsland(x + 2, y + 3) || pathDist(x, y) < 7) continue;
+    const c = FLOWERS[i % FLOWERS.length];
+    p.set(x, y, c).set(x - 1, y + 1, G_DARK).set(x, y + 1, G_TIP);
+    if (i % 3 === 0) p.set(x + 2, y + 1, c).set(x + 2, y + 2, G_TIP);
+  }
+  for (const [x, y] of [[80, 70], [196, 150], [24, 150], [140, 196], [70, 160], [176, 262], [36, 240], [150, 60]] as [number, number][]) {
+    if (!onIsland(x, y) || pathDist(x, y) < 6) continue;
+    p.glow(x, y, 7, 0x7ae0ff, 0.45);
+    p.rect(x - 1, y - 1, 3, 1, 0x7ae0ff).set(x, y - 2, 0xc8f6ff).set(x, y, 0xe6dcff);
+    p.set(x + 3, y + 1, 0x7ae0ff).set(x + 3, y + 2, 0xe6dcff);
+  }
+
+  // luz no chão: postes, janelas, portais
+  for (const [x, y] of LAMPS) p.glow(x, y + 1, 11, WARM, 0.2);
+  p.glow(110, 102, 14, WARM, 0.16);
+  p.glow(44, 136, 9, WARM, 0.15);
+  p.glow(78, 272, 12, 0xc8b6ff, 0.22);
+  p.glow(142, 272, 12, 0xff7a9a, 0.22);
+
+  // laguinho com vitórias-régias e juncos
+  for (let y = POND.y - POND.ry - 2; y <= POND.y + POND.ry + 2; y++)
+    for (let x = POND.x - POND.rx - 2; x <= POND.x + POND.rx + 2; x++) {
+      const d = Math.hypot((x + 0.5 - POND.x) / POND.rx, (y + 0.5 - POND.y) / POND.ry);
+      if (d < 1) {
+        const deep = d < 0.6;
+        let c: Color = deep ? 0x1e3a7a : 0x2a5294;
+        if (y - (POND.y - POND.ry) < 2) c = 0x16285a;
+        if ((x + y * 3) % 11 === 0 && !deep) c = 0x3a6ab0;
+        p.set(x, y, c);
+      } else if (d < 1.18) p.set(x, y, d < 1.08 ? 0x5a5078 : 0x8a80a8);
+    }
+  for (const [x, y] of [[158, 208], [176, 212], [168, 205]] as [number, number][]) {
+    p.ball(x, y, 2.5, 1.6, 0x3a8a5a, { shine: false });
+    p.set(x + 1, y, 0x2a1d5c);
+  }
+  p.set(176, 211, 0xff9fd0).set(177, 211, 0xffc8e0);
+  for (const x of [149, 151, 186, 188]) {
+    p.rect(x, POND.y - 6, 1, 5, 0x3a6a4a);
+    p.rect(x, POND.y - 7, 1, 2, 0x8a5a3c);
+  }
+  // reflexo da lua
+  p.rect(170, 207, 4, 1, 0xc8d8ff).rect(171, 209, 3, 1, 0x9ab8f0);
+
+  // canteiro de flores-sonho (a cerca é um sprite)
+  for (let y = GARDEN.y + 2; y < GARDEN.y + GARDEN.h - 1; y++)
+    for (let x = GARDEN.x + 1; x < GARDEN.x + GARDEN.w - 1; x++) p.set(x, y, (x + y) % 2 ? 0x4a3040 : 0x3e2838);
+  for (let i = 0; i < 14; i++) {
+    const x = GARDEN.x + 3 + (i % 7) * 4;
+    const y = GARDEN.y + 5 + Math.floor(i / 7) * 6;
+    const c = [0xff9fd0, 0xffe27a, 0xc8b6ff, 0x7ae0ff][i % 4];
+    p.set(x, y + 2, G_TIP).set(x, y + 1, G_LIGHT);
+    p.set(x, y, c).set(x - 1, y, c).set(x + 1, y, c).set(x, y - 1, c).set(x, y, 0xffffff);
+  }
+
+  // pedrinhas
+  for (const [x, y] of scatter(55, 18, 8, 0.3, [])) {
+    if (pathDist(x, y) < 6) continue;
+    p.ball(x, y, 2, 1.4, 0x7a7298, { shine: false });
+    p.set(x - 1, y - 1, 0xaaa2c8);
+  }
+
+  // borda de cima iluminada pelo luar, lábio escuro embaixo
+  const surf = new PixelCanvas(WW, WH);
+  for (let y = 0; y < WH; y++)
+    for (let x = 0; x < WW; x++) {
+      if (!onIsland(x, y)) continue;
+      if (!onIsland(x, y - 1)) p.set(x, y, G_TIP);
+      else if (!onIsland(x, y - 2)) p.set(x, y, G_LIGHT);
+      surf.set(x, y, 1);
+    }
+
+  // penhasco embaixo da ilha
+  const cliff = new PixelCanvas(WW, WH);
+  const STRATA = [0x5a3a5e, 0x4a2e52, 0x5e3e66, 0x3e2648];
+  for (let x = 0; x < WW; x++) {
+    let yb = -1;
+    for (let y = WH - 1; y >= 0; y--)
+      if (onIsland(x, y)) {
+        yb = y;
+        break;
+      }
+    if (yb < 0) continue;
+    const k = Math.max(0, 1 - Math.pow((x - CX) / RX, 2));
+    const depth = Math.round(k * 40 + 5 + vnoise(x / 4, 3) * 9);
+    for (let j = 1; j <= depth; j++) {
+      const y = yb + j;
+      const t = j / depth;
+      let c: Color;
+      if (j <= 2) c = j === 1 ? G_DARK : 0x2a1a30;
+      else c = STRATA[Math.floor((j + vnoise(x / 6, 1) * 4) / 4) % STRATA.length];
+      c = mix(c, 0x120a24, t * 0.55 + (x > CX ? 0.15 : 0));
+      if (x < CX - 30 && j > 2 && bayer(x, y) > 0.7) c = lighter(c, 0.06);
+      cliff.set(x, y, c);
+    }
+    // raízes pendentes
+    if (x % 7 === 3 && depth > 10) {
+      const len = 3 + Math.floor(hash(x, 9) * 7);
+      for (let j = 0; j < len; j++) cliff.set(x + (j > len / 2 ? 1 : 0), yb + depth + j, 0x2a1a2a);
+    }
+  }
+  // cristais no penhasco
+  for (const [x, y, c] of [[60, 300, 0x7ae0ff], [130, 312, 0xc8b6ff], [100, 322, 0x7ae0ff], [168, 296, 0xffb0d0], [40, 280, 0xc8b6ff]] as [number, number, Color][]) {
+    if (cliff.get(x, y) === null) continue;
+    cliff.set(x, y - 2, lighter(c, 0.3)).rect(x - 1, y - 1, 3, 2, c).set(x, y + 1, darker(c, 0.3)).set(x - 1, y - 1, 0xffffff);
+  }
+  cliff.outline(INK);
+  // estrelas penduradas no fundo da ilha
+  for (const [x, len, c] of [[70, 14, 0xffe27a], [112, 22, 0xc8b6ff], [150, 12, 0xffe27a]] as [number, number, Color][]) {
+    let yb = 0;
+    for (let y = WH - 1; y > 0; y--)
+      if (cliff.get(x, y) !== null) {
+        yb = y;
+        break;
+      }
+    for (let j = 1; j < len; j++) if (j % 2) cliff.set(x, yb + j, 0x6a5aa8);
+    cliff.star(x, yb + len + 1, 3, c);
+  }
+
+  const out = new PixelCanvas(WW, WH);
+  out.blit(cliff, 0, 0);
+  out.blit(p, 0, 0);
+  // contorno da ilha inteira
+  const sil = new PixelCanvas(WW, WH);
+  sil.blit(out, 0, 0);
+  sil.outline(INK);
+  for (let i = 0; i < out.px.length; i++) if (out.px[i] === null && sil.px[i] !== null) out.px[i] = sil.px[i];
+
+  // grade de andar
+  const gw = Math.ceil(WW / CELL);
+  const gh = Math.ceil(WH / CELL);
+  const walk = new Uint8Array(gw * gh);
+  const solids = [
+    ...PLACES.flatMap((pl) => pl.solid),
+    ...LAMPS.map(([x, y]) => ({ x: x - 2, y: y - 3, w: 5, h: 4 })),
+    ...TREES.map(([x, y]) => ({ x: x - 3, y: y - 3, w: 7, h: 4 })),
+    ...BUSHES.map(([x, y]) => ({ x: x - 4, y: y - 3, w: 9, h: 4 })),
+    { x: SIGN[0] - 2, y: SIGN[1] - 3, w: 5, h: 4 },
+    { x: GARDEN.x, y: GARDEN.y + 4, w: GARDEN.w, h: GARDEN.h - 3 },
+  ];
+  for (let j = 0; j < gh; j++)
+    for (let i = 0; i < gw; i++) {
+      const x = i * CELL + 1;
+      const y = j * CELL + 1;
+      let ok = onIsland(x, y) && onIsland(x - 4, y) && onIsland(x + 4, y) && onIsland(x, y - 3) && onIsland(x, y + 4);
+      if (Math.hypot((x - POND.x) / (POND.rx + 3), (y - POND.y) / (POND.ry + 3)) < 1) ok = false;
+      if (ok) for (const s of solids) if (x >= s.x - 2 && x < s.x + s.w + 2 && y >= s.y - 1 && y < s.y + s.h + 1) ok = false;
+      walk[j * gw + i] = ok ? 1 : 0;
+    }
+  // as portas sempre são alcançáveis
+  for (const pl of PLACES) {
+    const i = Math.floor(pl.door[0] / CELL);
+    const j = Math.floor(pl.door[1] / CELL);
+    walk[j * gw + i] = 1;
+  }
+
+  return { canvas: out.toCanvas(), walk, gw, gh };
+}
+
+// ------------------------------------------------------------------
+// construções (sprites, âncora no centro da base)
+// ------------------------------------------------------------------
+
+export interface Sprite {
+  canvas: HTMLCanvasElement;
+  /** deslocamento da âncora dentro do sprite */
+  ax: number;
+  ay: number;
+}
+const sprite = (p: PixelCanvas, ax: number, ay: number): Sprite => ({ canvas: p.toCanvas(), ax, ay });
+
+function shingles(p: PixelCanvas, pts: [number, number][], base: Color, top: number, bottom: number): void {
+  const tmp = new PixelCanvas(p.w, p.h);
+  tmp.poly(pts, 1);
+  for (let y = 0; y < p.h; y++)
+    for (let x = 0; x < p.w; x++) {
+      if (tmp.get(x, y) === null) continue;
+      const t = (y - top) / Math.max(1, bottom - top);
+      const row = Math.floor((y - top) / 3);
+      const off = (row % 2) * 3;
+      let c = mix(lighter(base, 0.2), base, t);
+      if ((y - top) % 3 === 2) c = darker(c, 0.22);
+      else if ((x + off) % 6 === 0) c = darker(c, 0.12);
+      p.set(x, y, c);
+    }
+}
+
+export function houseSprite(): Sprite {
+  const p = new PixelCanvas(50, 48);
+  const wall = 0xeadcc4;
+  const tim = 0x6a4430;
+  // paredes
+  p.rect(5, 24, 40, 20, wall);
+  for (let y = 24; y < 44; y++) for (let x = 5; x < 45; x++) if (bayer(x, y) > 0.82) p.set(x, y, 0xdccab0);
+  p.rect(5, 24, 40, 2, 0xb8a080);
+  // vigas
+  for (const x of [5, 18, 31, 44]) p.rect(x, 25, 1, 18, tim);
+  p.rect(5, 33, 40, 1, tim);
+  p.line(6, 32, 10, 27, tim).line(43, 32, 39, 27, tim);
+  // base de pedra
+  for (let x = 4; x < 46; x++) for (let y = 42; y < 47; y++) p.set(x, y, (x + (y % 2) * 2) % 5 === 0 || y === 44 ? 0x5a5078 : y === 42 ? 0xaaa2c8 : 0x8a80a8);
+  // porta em arco
+  p.rect(21, 33, 9, 14, INK);
+  p.ball(25.5, 33, 4.5, 4, INK, { shine: false });
+  p.rect(22, 33, 7, 13, 0x8a5a3c);
+  p.ball(25.5, 33, 3.5, 3, 0x8a5a3c, { shine: false });
+  for (const x of [24, 27]) p.rect(x, 31, 1, 15, 0x6a4430);
+  p.set(28, 39, 0xffe27a);
+  // lua sobre a porta
+  p.set(25, 27, 0xffe27a).set(24, 28, 0xffe27a).set(24, 29, 0xffe27a).set(25, 30, 0xffe27a);
+  // janela redonda
+  p.ball(11.5, 31, 4.5, 4.5, tim, { shine: false });
+  p.ball(11.5, 31, 3.3, 3.3, WARM, { shine: false });
+  p.rect(11, 28, 1, 7, tim).rect(8, 31, 7, 1, tim);
+  p.set(10, 29, 0xfff6d0);
+  // janela quadrada com cortinas e floreira
+  p.rect(33, 27, 9, 8, tim);
+  p.rect(34, 28, 7, 6, WARM);
+  p.rect(34, 28, 7, 2, 0xfff0c0);
+  p.rect(34, 28, 2, 6, 0xff9fb0).rect(39, 28, 2, 6, 0xff9fb0);
+  p.rect(32, 35, 11, 3, 0x8a5a3c);
+  for (let x = 33; x < 42; x += 2) p.set(x, 34, x % 4 === 1 ? 0xff7aa8 : 0xffe27a).set(x + 1, 34, G_LIGHT);
+  // telhado
+  shingles(p, [[8, 4], [42, 4], [49, 25], [1, 25]], 0x6a4ac8, 4, 25);
+  p.rect(1, 24, 48, 2, 0x3a2a78);
+  p.rect(8, 4, 34, 1, 0xa88aff);
+  // água-furtada
+  p.ball(25, 13, 4.5, 4.5, 0x3a2a78, { shine: false });
+  p.ball(25, 13, 3, 3, WARM, { shine: false });
+  p.rect(25, 10, 1, 7, 0x3a2a78);
+  // chaminé
+  for (let y = 0; y < 11; y++) for (let x = 36; x < 42; x++) p.set(x, y, y % 3 === 2 || (x + (Math.floor(y / 3) % 2) * 2) % 4 === 0 ? 0x6a2a3a : 0x9a4a5a);
+  p.rect(35, 0, 8, 2, 0x4a2030);
+  p.outline(INK);
+  return sprite(p, 25, 47);
+}
+
+export function libSprite(): Sprite {
+  const p = new PixelCanvas(32, 56);
+  // torre de pedra (cilindro)
+  for (let y = 22; y < 55; y++)
+    for (let x = 5; x < 27; x++) {
+      const c = (x - 5) / 21;
+      const row = Math.floor((y - 22) / 3);
+      const mortar = (y - 22) % 3 === 2 || (x + (row % 2) * 3) % 6 === 0;
+      const base = mix(0xb0a8cc, 0x5e5880, c * c);
+      p.set(x, y, mortar ? darker(base, 0.2) : base);
+    }
+  // telhado cônico
+  shingles(p, [[16, 4], [31, 24], [1, 24]], 0x3a5ad0, 4, 24);
+  for (let y = 4; y < 24; y++) for (let x = 16; x < 31; x++) if (p.get(x, y) !== null && x > 16 + (y - 4) * 0.2) p.set(x, y, darker(p.get(x, y)!, 0.12));
+  p.rect(1, 23, 30, 2, 0x24307a);
+  p.star(16, 2, 2, 0xffe27a);
+  p.set(16, 2, 0xffffff);
+  // janela redonda iluminada (estantes de livros por dentro)
+  p.ball(16, 33, 5, 5, 0x5a5078, { shine: false });
+  p.ball(16, 33, 3.8, 3.8, WARM, { shine: false });
+  for (const [y, c] of [[31, 0xc0503a], [34, 0x4a7ad0]] as [number, Color][]) for (let x = 13; x < 20; x++) if (x % 2) p.set(x, y, c);
+  p.rect(12, 32, 9, 1, 0x8a5a3c).rect(12, 35, 9, 1, 0x8a5a3c);
+  // porta
+  p.rect(12, 43, 9, 12, INK);
+  p.ball(16.5, 43, 4.5, 3.5, INK, { shine: false });
+  p.rect(13, 43, 7, 12, 0x5a3a8a);
+  p.ball(16.5, 43, 3.5, 2.5, 0x5a3a8a, { shine: false });
+  p.rect(16, 41, 1, 14, 0x3a2470);
+  p.set(18, 48, 0xffe27a);
+  // estandarte com carta
+  p.rect(5, 38, 5, 9, 0xc8304a);
+  p.rect(6, 40, 3, 4, 0xfff6e6).set(7, 41, 0x6a4ac8).set(7, 42, 0x6a4ac8);
+  p.set(5, 47, 0xc8304a).set(9, 47, 0xc8304a);
+  // pilha de livros
+  p.rect(22, 51, 6, 2, 0x4a7ad0).rect(23, 49, 5, 2, 0xffc23a).rect(22, 47, 6, 2, 0xc0503a);
+  p.outline(INK);
+  return sprite(p, 16, 55);
+}
+
+export function shopSprite(): Sprite {
+  const p = new PixelCanvas(46, 40);
+  const wood = 0x8a5a3c;
+  // postes
+  p.rect(5, 6, 2, 24, 0x6a4430).rect(39, 6, 2, 24, 0x6a4430);
+  // carroça
+  p.rect(3, 22, 40, 10, wood);
+  for (let x = 3; x < 43; x++) {
+    p.set(x, 22, 0xb07a50);
+    if (x % 8 === 2) p.rect(x, 23, 1, 9, 0x6a4430);
+  }
+  p.rect(3, 26, 40, 1, 0xff8fb6);
+  // mercadorias no balcão
+  p.ball(11, 19, 4, 2.6, 0xe6dcff, { soft: true });
+  p.ball(19, 19, 4, 2.6, 0xbfe0ff, { soft: true });
+  p.ball(15, 16, 4, 2.6, 0xfff0b0, { soft: true });
+  p.set(15, 16, 0xffffff);
+  for (const [x, c] of [[25, 0xffe27a], [29, 0xc8b6ff], [33, 0xffe27a]] as [number, Color][]) {
+    p.rect(x, 16, 3, 5, 0xc8d8ff).rect(x, 18, 3, 3, c).rect(x, 15, 3, 1, 0x9a6a48);
+    p.set(x, 17, 0xffffff);
+  }
+  p.poly([[37, 21], [39, 17], [41, 21]], 0x4ad8ff);
+  p.set(39, 18, 0xffffff);
+  // toldo listrado com babado
+  for (let y = 2; y < 11; y++)
+    for (let x = 1; x < 45; x++) {
+      const stripe = Math.floor((x - 1) / 4) % 2 === 0;
+      let c = stripe ? 0xff8fb6 : 0xfff0e0;
+      if (y === 2) c = lighter(c, 0.1);
+      if (y > 7) c = darker(c, 0.08);
+      p.set(x, y, c);
+    }
+  for (let x = 1; x < 45; x++) if ((x - 1) % 4 === 1 || (x - 1) % 4 === 2) p.set(x, 11, Math.floor((x - 1) / 4) % 2 === 0 ? 0xd86a90 : 0xe0d0c0);
+  p.rect(1, 1, 44, 1, 0xc86a8a);
+  // lanterninhas
+  for (const x of [9, 37]) {
+    p.set(x, 12, 0x3a3050).rect(x - 1, 13, 3, 3, WARM).set(x, 14, 0xffffff);
+  }
+  // rodas
+  for (const cx of [11, 35]) {
+    p.ball(cx, 33, 5.5, 5.5, 0x5a3624, { shine: false });
+    p.ball(cx, 33, 3.8, 3.8, 0xb07a50, { shine: false });
+    p.line(cx - 3, 33, cx + 3, 33, 0x5a3624).line(cx, 30, cx, 36, 0x5a3624);
+    p.set(cx, 33, 0xffd25a);
+  }
+  p.outline(INK);
+  return sprite(p, 23, 39);
+}
+
+export function boardSprite(alert: boolean): Sprite {
+  const p = new PixelCanvas(28, 30);
+  // postes
+  p.rect(4, 6, 2, 24, 0x6a4430).rect(22, 6, 2, 24, 0x6a4430);
+  // telhadinho
+  p.rect(1, 2, 26, 4, 0x5a3a8a);
+  p.rect(1, 2, 26, 1, 0x7a5aba);
+  p.rect(1, 5, 26, 1, 0x3a2470);
+  // quadro de cortiça
+  p.rect(3, 7, 22, 15, 0x6a4430);
+  p.rect(4, 8, 20, 13, 0xb88a5a);
+  for (let y = 8; y < 21; y++) for (let x = 4; x < 24; x++) if (hash(x, y) > 0.8) p.set(x, y, 0x9a7048);
+  // papéis
+  p.rect(6, 9, 6, 7, 0xf6ecd6);
+  for (const y of [11, 13]) p.rect(7, y, 4, 1, 0x9a8a7a);
+  p.rect(14, 10, 7, 5, 0xfff0a0);
+  p.rect(15, 12, 5, 1, 0xb0a060);
+  p.rect(10, 16, 6, 4, 0xd8ecff);
+  p.set(9, 9, 0xe8304a).set(17, 10, 0xe8304a).set(13, 16, 0x3a8ae8);
+  if (alert) p.rect(19, 15, 4, 5, 0xffffff).set(20, 16, 0x38b870).set(21, 17, 0x38b870);
+  p.outline(INK);
+  return sprite(p, 14, 29);
+}
+
+export function wellSprite(): Sprite {
+  const p = new PixelCanvas(22, 24);
+  // postes e telhado
+  p.rect(3, 5, 2, 13, 0x6a4430).rect(17, 5, 2, 13, 0x6a4430);
+  p.poly([[11, 0], [21, 6], [1, 6]], 0x6a4ac8);
+  p.rect(1, 6, 20, 1, 0x3a2a78);
+  p.set(11, 1, 0xa88aff);
+  p.line(11, 6, 11, 11, 0x9a8a7a);
+  p.rect(10, 11, 3, 3, 0x8a5a3c);
+  // borda de pedra
+  p.ball(11, 18, 10, 5, 0x8a80a8, { shine: false });
+  for (let x = 1; x < 22; x++) for (let y = 13; y < 24; y++) if (p.get(x, y) !== null && (x + (y % 2) * 2) % 5 === 0) p.set(x, y, 0x5a5078);
+  p.ball(11, 16, 7.5, 2.6, 0x2a4a9a, { shine: false });
+  p.rect(6, 16, 3, 1, 0x7ae0ff).set(14, 15, 0xc8f6ff);
+  p.outline(INK);
+  return sprite(p, 11, 23);
+}
+
+export function lampSprite(): Sprite {
+  const p = new PixelCanvas(9, 23);
+  p.rect(4, 7, 1, 14, 0x3a3050);
+  p.rect(3, 20, 3, 2, 0x3a3050);
+  p.rect(2, 2, 5, 5, 0x3a3050);
+  p.rect(3, 3, 3, 3, 0xffe9a8);
+  p.set(4, 4, 0xffffff);
+  p.poly([[1, 2], [4, 0], [7, 2]], 0x3a3050);
+  p.outline(INK);
+  return sprite(p, 4, 22);
+}
+
+export function treeSprite(seed: number): Sprite {
+  const p = new PixelCanvas(26, 34);
+  const r = rng(seed * 97);
+  // tronco
+  p.rect(11, 20, 4, 13, 0x5a3a4a);
+  p.rect(11, 20, 1, 13, 0x7a5266);
+  p.set(10, 32, 0x5a3a4a).set(15, 32, 0x5a3a4a);
+  // copa em bolas, luz do luar pela esquerda
+  const leaf = seed % 2 ? 0x2a5a78 : 0x2f6470;
+  p.ball(13, 13, 11, 9.5, darker(leaf, 0.2), { shine: false });
+  p.ball(7, 15, 6, 5, leaf, { shine: false });
+  p.ball(19, 15, 6, 5, darker(leaf, 0.08), { shine: false });
+  p.ball(12, 9, 8, 6.5, leaf, { shine: false });
+  p.ball(10, 7, 4.5, 3.5, lighter(leaf, 0.2), { shine: false });
+  for (let i = 0; i < 30; i++) {
+    const x = Math.floor(r() * 26);
+    const y = Math.floor(r() * 22);
+    const c = p.get(x, y);
+    if (c !== null) p.set(x, y, r() < 0.5 ? lighter(c, 0.14) : darker(c, 0.12));
+  }
+  // frutinhas-estrela
+  for (let i = 0; i < 3; i++) {
+    const x = 5 + Math.floor(r() * 16);
+    const y = 6 + Math.floor(r() * 12);
+    if (p.get(x, y) !== null) p.set(x, y, 0xffe27a).set(x, y - 1, 0xfff6c2);
+  }
+  p.outline(INK);
+  return sprite(p, 13, 33);
+}
+
+export function mailboxSprite(flagUp: boolean): Sprite {
+  const p = new PixelCanvas(11, 16);
+  p.rect(4, 7, 2, 9, 0x6a4430);
+  p.rect(1, 3, 8, 5, 0x6a4ac8);
+  p.rect(2, 2, 6, 1, 0x6a4ac8);
+  p.rect(2, 3, 6, 1, 0x8a6ae8);
+  p.rect(1, 7, 8, 1, 0x3a2a78);
+  p.rect(2, 4, 1, 3, 0x2a1a58);
+  if (flagUp) p.rect(9, 0, 1, 6, 0x9a8a7a).rect(9, 0, 2, 2, 0xe8304a);
+  else p.rect(9, 5, 1, 2, 0x9a8a7a).rect(9, 5, 2, 1, 0xe8304a);
+  p.outline(INK);
+  return sprite(p, 5, 15);
+}
+
+export function signSprite(): Sprite {
+  const p = new PixelCanvas(16, 16);
+  p.rect(7, 6, 2, 10, 0x6a4430);
+  p.rect(1, 2, 14, 6, 0x8a5a3c);
+  p.rect(1, 2, 14, 1, 0xb07a50);
+  // setas para os dois portais
+  p.line(3, 5, 6, 5, 0xffe27a).set(4, 4, 0xffe27a).set(4, 6, 0xffe27a);
+  p.line(9, 5, 12, 5, 0xffe27a).set(11, 4, 0xffe27a).set(11, 6, 0xffe27a);
+  p.outline(INK);
+  return sprite(p, 8, 15);
+}
+
+// ------------------------------------------------------------------
+// portais das arenas
+// ------------------------------------------------------------------
+
+const P_W = 32;
+const P_H = 42;
+const inOpening = (x: number, y: number) => (y >= 17 && y <= 38 && x >= 9 && x <= 22) || Math.hypot(x - 15.5, y - 17) < 7;
+
+export function portalSprite(rune: Color, locked: boolean): Sprite {
+  const p = new PixelCanvas(P_W, P_H);
+  const stone = (x: number, y: number) => {
+    const row = Math.floor(y / 3);
+    const mortar = y % 3 === 2 || (x + (row % 2) * 2) % 5 === 0;
+    const base = x < 16 ? 0xa098c0 : 0x7a7298;
+    return mortar ? darker(base, 0.22) : base;
+  };
+  // arco
+  for (let y = 0; y < P_H; y++)
+    for (let x = 0; x < P_W; x++) {
+      const d = Math.hypot(x - 15.5, y - 17);
+      const arch = y < 17 && d < 15 && d >= 7;
+      const pillar = y >= 17 && y < 39 && ((x >= 2 && x <= 8) || (x >= 23 && x <= 29));
+      if (arch || pillar) p.set(x, y, stone(x, y));
+    }
+  // degraus
+  for (let x = 0; x < P_W; x++) {
+    p.set(x, 39, 0xaaa2c8).set(x, 40, 0x8a80a8).set(x, 41, 0x6a6088);
+  }
+  // pedra-chave e runas
+  p.rect(13, 1, 6, 5, 0xc8c0e0);
+  p.rect(14, 2, 4, 3, rune);
+  p.set(15, 3, 0xffffff);
+  for (const y of [22, 28, 34]) {
+    p.set(5, y, rune).set(26, y, rune);
+  }
+  // musgo
+  for (const [x, y] of [[3, 37], [4, 36], [8, 30], [24, 38], [28, 33], [7, 6], [24, 8]] as [number, number][]) p.set(x, y, G_LIGHT).set(x, y + 1, G_BASE);
+  if (locked) {
+    // correntes atravessadas
+    for (let i = 0; i < 14; i++) {
+      p.set(9 + i, 24 + Math.round(i * 0.4), i % 2 ? 0x8a8a9a : 0xc8c8d8);
+      p.set(9 + i, 32 - Math.round(i * 0.4), i % 2 ? 0x8a8a9a : 0xc8c8d8);
+    }
+    p.rect(13, 26, 6, 5, 0xffc93c).rect(15, 24, 2, 2, 0xb8b0c8).set(15, 28, INK).set(16, 28, INK);
+  }
+  p.outline(INK);
+  return sprite(p, 16, 41);
+}
+
+/** redemoinho do sonho dentro do portal (quadros animados) */
+export function swirlFrames(palettes: Color[][], split: boolean, locked: boolean): HTMLCanvasElement[] {
+  const frames: HTMLCanvasElement[] = [];
+  for (let f = 0; f < 8; f++) {
+    const p = new PixelCanvas(P_W, P_H);
+    for (let y = 0; y < P_H; y++)
+      for (let x = 0; x < P_W; x++) {
+        if (!inOpening(x, y)) continue;
+        const dx = x - 15.5;
+        const dy = y - 26;
+        const rr = Math.hypot(dx, dy);
+        const a = Math.atan2(dy, dx);
+        const pal = split && x + (y % 3 === 0 ? 1 : 0) > 16 + (y - 26) * 0.3 ? palettes[1] : palettes[0];
+        let v = a / (Math.PI * 2) * 2 + rr * 0.11 - f / 8;
+        v = v - Math.floor(v);
+        let i = Math.floor((v + (bayer(x, y) - 0.5) * 0.25) * pal.length);
+        i = ((i % pal.length) + pal.length) % pal.length;
+        let c = pal[i];
+        if (rr < 3.2) c = mix(c, 0xffffff, 0.7);
+        else if (rr < 5.5) c = mix(c, 0xffffff, 0.3);
+        if (locked) c = mix(c, 0x3a3650, 0.6);
+        p.set(x, y, c);
+      }
+    if (split) for (let y = 10; y < 39; y++) {
+      const bx = Math.round(16 + (y - 26) * 0.3 + [0, 1, 0, -1][y % 4]);
+      if (inOpening(bx, y)) p.set(bx, y, 0xf4ecff);
+    }
+    frames.push(p.toCanvas());
+  }
+  return frames;
+}
+
+// ------------------------------------------------------------------
+// arbustos e cerca do canteiro
+// ------------------------------------------------------------------
+
+export function bushSprite(seed: number): Sprite {
+  const p = new PixelCanvas(14, 11);
+  const leaf = seed % 2 ? 0x2a5a6a : 0x2f6a62;
+  p.ball(7, 6.5, 6, 4.2, darker(leaf, 0.15), { shine: false });
+  p.ball(5, 5, 3.5, 3, leaf, { shine: false });
+  p.ball(9.5, 5.5, 3.2, 2.8, leaf, { shine: false });
+  p.set(4, 3, lighter(leaf, 0.25)).set(5, 3, lighter(leaf, 0.2)).set(9, 4, lighter(leaf, 0.2));
+  if (seed % 3 === 0) p.set(7, 4, 0xff9fd0).set(3, 6, 0xffe27a);
+  p.outline(INK);
+  return sprite(p, 7, 10);
+}
+
+export function fenceSprite(w: number, hh: number): Sprite {
+  const p = new PixelCanvas(w + 2, hh + 6);
+  const post = (x: number, y: number) => p.rect(x, y, 2, 5, 0xb07a50).set(x, y, 0xd8a070);
+  for (let x = 0; x <= w; x += 6) {
+    post(x, 0);
+    post(x, hh);
+  }
+  for (let y = 0; y <= hh; y += 6) {
+    post(0, y);
+    post(w, y);
+  }
+  for (const y of [1, hh + 1]) p.rect(0, y + 1, w + 2, 1, 0x8a5a3c);
+  for (const x of [0, w]) p.rect(x, 1, 1, hh + 2, 0x8a5a3c);
+  p.outline(INK);
+  return sprite(p, 0, 0);
+}
+
+// ------------------------------------------------------------------
+// céu, nuvens, luz
+// ------------------------------------------------------------------
+
+export function skyCanvas(w: number, h: number): HTMLCanvasElement {
+  const p = new PixelCanvas(w, h);
+  p.vgrad(0, 0, w, h, [0x0b0820, 0x120e30, 0x1a1448, 0x241a5c, 0x2e2070]);
+  const r = rng(99);
+  for (let i = 0; i < (w * h) / 90; i++) p.set(Math.floor(r() * w), Math.floor(r() * h), r() < 0.75 ? 0x5a4ab0 : 0xc8b6ff);
+  for (let i = 0; i < (w * h) / 1600; i++) p.star(Math.floor(r() * w), Math.floor(r() * h), 2, 0xe6dcff);
+  // lua
+  const mx = w - 22;
+  const my = 20;
+  p.glow(mx, my, 26, 0x6a5ad0, 0.5);
+  p.ball(mx, my, 10, 10, 0xfff3c8, { shine: false });
+  p.ball(mx + 5, my - 3, 8.5, 8.5, 0x120e30, { shine: false });
+  p.set(mx - 6, my + 2, 0xe8d8a0).set(mx - 4, my + 5, 0xe8d8a0);
+  // ilhotas distantes
+  for (const [x, y, s] of [[18, h * 0.42, 1], [w - 30, h * 0.66, 0.8], [30, h * 0.9, 1.2]] as [number, number, number][]) {
+    p.ball(x, y, 9 * s, 2.5 * s, 0x2a2060, { shine: false });
+    p.poly([[x - 8 * s, y], [x + 8 * s, y], [x, y + 9 * s]], 0x1e1650);
+  }
+  return p.toCanvas();
+}
+
+export function cloudSprite(seed: number, color: Color): HTMLCanvasElement {
+  const r = rng(seed);
+  const p = new PixelCanvas(44, 16);
+  for (let i = 0; i < 6; i++) p.ball(6 + i * 6 + r() * 3, 10 - Math.sin((i / 5) * Math.PI) * 4, 6 + r() * 2, 4.5, color, { soft: true, shine: false });
+  for (let x = 0; x < 44; x++) for (let y = 0; y < 16; y++) {
+    const c = p.get(x, y);
+    if (c !== null && p.get(x, y - 2) === null) p.set(x, y, lighter(c, 0.12));
+  }
+  return p.toCanvas();
+}
+
+/** luz suave em anéis (somada por cima com 'lighter') */
+export function lightSprite(rad: number, color: Color): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = rad * 2;
+  c.height = rad * 2;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(rad * 2, rad * 2);
+  for (let y = 0; y < rad * 2; y++)
+    for (let x = 0; x < rad * 2; x++) {
+      const d = Math.hypot(x + 0.5 - rad, y + 0.5 - rad) / rad;
+      if (d >= 1) continue;
+      const k = Math.ceil(Math.pow(1 - d, 1.4) * 4) / 4;
+      const i = (y * rad * 2 + x) * 4;
+      img.data[i] = (color >> 16) & 255;
+      img.data[i + 1] = (color >> 8) & 255;
+      img.data[i + 2] = color & 255;
+      img.data[i + 3] = Math.round(k * 255);
+    }
+  g.putImageData(img, 0, 0);
+  return c;
+}

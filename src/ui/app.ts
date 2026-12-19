@@ -1,0 +1,771 @@
+import { ARENAS } from '../data/arenas';
+import { ALL_CARDS, CARDS } from '../data/cards';
+import {
+  BOM_DIA,
+  DUST_PACKS,
+  GEM_PACKS,
+  MAX_LEVEL,
+  PILLOWS,
+  PILLOW_PRICES,
+  anyUnlocking,
+  applyReward,
+  bomDiaAvailable,
+  deckProblem,
+  gemsToOpen,
+  rollPillow,
+  todaysMissions,
+  todaysOffers,
+  upgradeCost,
+  xpToNext,
+  type MatchRewards,
+  type Reward,
+} from '../game/economy';
+import { loadSave, resetSave, today, writeSave, type PillowKind, type SaveData } from '../game/save';
+import { checkIcon, dustIcon, gemIcon, pillowIcon, starIcon, tabIcon, trophyIcon } from '../pixel/icons';
+import { guardianPortrait } from '../pixel/guardian';
+import type { PlaceId } from '../pixel/island';
+import type { Layer } from '../sim/types';
+import type { BattleResult } from './battleScreen';
+import { h } from './dom';
+import { IslandView, type IslandLabel } from './island';
+import { guardianPreview, lookEditor } from './onboarding';
+import { pixelCard, pixelMini } from './pixelCard';
+
+export type Tab = 'loja' | 'cartas' | 'jogar' | 'missoes' | 'perfil';
+
+export interface AppNav {
+  play: (arenaId: number) => void;
+}
+
+const img = (src: string, cls = '') => {
+  const i = h('img', `px-img ${cls}`);
+  i.src = src;
+  i.draggable = false;
+  return i;
+};
+
+const fmtTime = (ms: number) => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  const hh = Math.floor(s / 3600);
+  const mm = Math.floor((s % 3600) / 60);
+  const ss = s % 60;
+  return hh > 0 ? `${hh}h ${String(mm).padStart(2, '0')}m` : `${mm}m ${String(ss).padStart(2, '0')}s`;
+};
+
+const LAYER_NAME: Record<Layer, string> = { sonho: 'Sonho', pesadelo: 'Pesadelo' };
+
+let currentArena = 2;
+let cleanupTimer: (() => void) | null = null;
+let island: IslandView | null = null;
+let spawnNext: PlaceId | undefined;
+let introDone = false;
+
+export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', after?: { result: BattleResult; rewards: MatchRewards }): void {
+  cleanupTimer?.();
+  if (after) spawnNext = `arena-${after.result.arenaId}` as PlaceId;
+  const s: SaveData = loadSave();
+  const save = () => writeSave(s);
+
+  // ---------------- casca: topo + página + abas ----------------
+  const page = h('main', 'app-page');
+  const modalLayer = h('div', 'modal-layer');
+  const toastEl = h('div', 'app-toast');
+
+  const gemsEl = h('b', '', '0');
+  const dustEl = h('b', '', '0');
+  const lvlEl = h('div', 'lvl-badge', '1');
+  const xpFill = h('i', 'xp-fill');
+  const nameEl = h('b', 'top-name', s.name);
+  const gemChip = h('button', 'chip gem', [img(gemIcon()), gemsEl, h('span', 'chip-plus', '+')]);
+  gemChip.addEventListener('click', () => go('loja'));
+  const avatarImg = img(guardianPortrait(s.look));
+  const top = h('header', 'app-top', [
+    h('div', 'top-me', [h('div', 'avatar-frame', [avatarImg]), lvlEl, h('div', 'top-me-text', [nameEl, h('div', 'xp-bar', [xpFill])])]),
+    h('div', 'top-money', [gemChip, h('div', 'chip dust', [img(dustIcon()), dustEl])]),
+  ]);
+
+  const tabs: Tab[] = ['loja', 'cartas', 'jogar', 'missoes', 'perfil'];
+  const TAB_LABEL: Record<Tab, string> = { loja: 'Loja', cartas: 'Cartas', jogar: 'Jogar', missoes: 'Missões', perfil: 'Perfil' };
+  const tabBtns = tabs.map((t) => {
+    const b = h('button', `tab tab-${t}`, [img(tabIcon(t)), h('span', '', TAB_LABEL[t]), h('i', 'tab-dot')]);
+    b.addEventListener('click', () => go(t));
+    return b;
+  });
+  const tabBar = h('nav', 'app-tabs', tabBtns);
+
+  const screen = h('div', 'screen app', [h('div', 'app-sky'), top, page, tabBar, modalLayer, toastEl]);
+  root.replaceChildren(screen);
+
+  function syncTop(): void {
+    gemsEl.textContent = String(s.gems);
+    dustEl.textContent = String(s.dust);
+    lvlEl.textContent = String(s.level);
+    nameEl.textContent = s.name;
+    avatarImg.src = guardianPortrait(s.look);
+    xpFill.style.width = `${(s.xp / xpToNext(s.level)) * 100}%`;
+    // bolinhas de aviso nas abas
+    const missionsReady = todaysMissions().some((m) => s.daily[m.stat] >= m.goal && !s.daily.claimed.includes(m.id));
+    tabBtns[3].classList.toggle('alert', missionsReady || bomDiaAvailable(s));
+    tabBtns[0].classList.toggle('alert', todaysOffers().some((o) => !s.daily.claimed.includes(o.id)));
+    tabBtns[2].classList.toggle('alert', s.pillows.some((p) => p && p.readyAt !== null && p.readyAt <= Date.now()));
+  }
+
+  let toastT = 0;
+  function toast(msg: string): void {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastT);
+    toastT = window.setTimeout(() => toastEl.classList.remove('show'), 1800);
+  }
+
+  let current: Tab = tab;
+  let renderPage: () => void = () => {};
+  function go(t: Tab): void {
+    if (t !== 'jogar') {
+      island?.destroy();
+      island = null;
+    }
+    current = t;
+    tabBtns.forEach((b, i) => b.classList.toggle('on', tabs[i] === t));
+    page.scrollTop = 0;
+    page.className = `app-page page-${t}`;
+    renderPage = { jogar: homePage, loja: shopPage, cartas: cardsPage, missoes: missionsPage, perfil: profilePage }[t];
+    renderPage();
+    syncTop();
+  }
+
+  const timer = window.setInterval(() => {
+    if (current === 'jogar') {
+      updatePillowTimers();
+      refreshIsland();
+    }
+    if (current === 'missoes') updateResetTimer();
+    syncTop();
+  }, 1000);
+  cleanupTimer = () => {
+    clearInterval(timer);
+    island?.destroy();
+    island = null;
+  };
+
+  // ---------------- janelas (modais) ----------------
+  function modal(title: string, body: Node[], cls = '', onClose?: () => void): () => void {
+    const back = h('div', 'modal-back');
+    const panel = h('div', `modal pp ${cls}`, [h('div', 'ribbon', title), ...body]);
+    const wrap = h('div', 'modal-wrap', [back, panel]);
+    modalLayer.appendChild(wrap);
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      onClose?.();
+      wrap.classList.add('closing');
+      setTimeout(() => wrap.remove(), 180);
+    };
+    back.addEventListener('click', close);
+    return close;
+  }
+
+  function confirmBox(title: string, text: string, okLabel: string, onOk: () => void): void {
+    const ok = h('button', 'btn primary', okLabel);
+    const no = h('button', 'btn', 'Cancelar');
+    const close = modal(title, [h('p', 'modal-text', text), h('div', 'row', [no, ok])]);
+    no.addEventListener('click', close);
+    ok.addEventListener('click', () => {
+      close();
+      onOk();
+    });
+  }
+
+  /** abre um travesseiro: chacoalha, estoura e revela o que veio dentro */
+  function openPillow(kind: PillowKind, reward: Reward = rollPillow(kind)): void {
+    applyReward(s, reward);
+    save();
+    syncTop();
+    const big = img(pillowIcon(kind), 'pillow-big');
+    const stage = h('div', 'open-stage', [big, h('p', 'open-hint', 'Toque para abrir')]);
+    const close = modal(PILLOWS[kind].name, [stage], 'open-modal');
+    let opened = false;
+    stage.addEventListener('click', () => {
+      if (opened) return;
+      opened = true;
+      big.classList.add('burst');
+      setTimeout(() => {
+        const items: HTMLElement[] = [];
+        if (reward.dust) items.push(h('div', 'loot money', [img(dustIcon()), h('b', '', `+${reward.dust}`), h('small', '', 'Poeira')]));
+        if (reward.gems) items.push(h('div', 'loot money', [img(gemIcon()), h('b', '', `+${reward.gems}`), h('small', '', 'Gemas')]));
+        for (const c of reward.cards) items.push(h('div', 'loot card', [pixelMini(CARDS[c.id]), h('b', 'loot-n', `×${c.copies}`)]));
+        items.forEach((it, i) => (it.style.animationDelay = `${i * 0.12}s`));
+        const ok = h('button', 'btn primary', 'Pegar');
+        ok.addEventListener('click', () => {
+          close();
+          if (current === 'jogar') refreshHome();
+          else renderPage();
+        });
+        stage.replaceChildren(h('div', 'loot-grid', items), ok);
+      }, 650);
+    });
+  }
+
+  function showBomDia(onClose?: () => void): void {
+    const dayIdx = s.bomDia.streak % 7;
+    const can = bomDiaAvailable(s);
+    const cells = BOM_DIA.map((d, i) => {
+      const done = i < dayIdx || (!can && i === (dayIdx + 6) % 7 && s.bomDia.streak > 0 && i < dayIdx + 1);
+      const icon = 'pillow' in d.reward ? pillowIcon(d.reward.pillow) : d.reward.gems ? gemIcon() : dustIcon();
+      return h('div', `bd-day ${i === dayIdx && can ? 'now' : ''} ${done ? 'done' : ''} ${i === 6 ? 'big' : ''}`, [
+        h('small', '', `Dia ${i + 1}`),
+        img(icon),
+        h('b', '', d.label),
+        done ? img(checkIcon(), 'bd-check') : h('i'),
+      ]);
+    });
+    const btn = h('button', `btn primary ${can ? '' : 'disabled'}`, can ? 'Pegar' : 'Volte amanhã');
+    const close = modal('Travesseiro do Bom Dia', [h('p', 'modal-text', 'Entre todo dia. Perder um dia não zera a sequência.'), h('div', 'bd-grid', cells), btn], '', onClose);
+    btn.addEventListener('click', () => {
+      if (!can) return close();
+      const d = BOM_DIA[dayIdx];
+      s.bomDia = { last: today(), streak: s.bomDia.streak + 1 };
+      save();
+      close();
+      if ('pillow' in d.reward) openPillow(d.reward.pillow);
+      else {
+        applyReward(s, d.reward);
+        save();
+        toast(`Bom dia! ${d.label}`);
+        if (current === 'jogar') refreshHome();
+        else renderPage();
+      }
+      syncTop();
+    });
+  }
+
+  // ---------------- INÍCIO: a Ilha do Guardião ----------------
+  let pillowEls: HTMLElement[] = [];
+  let bedRefresh: (() => void) | null = null;
+  let lastIslandKey = '';
+
+  const missionsReady = () => todaysMissions().some((m) => s.daily[m.stat] >= m.goal && !s.daily.claimed.includes(m.id));
+
+  function islandState() {
+    const labels: Partial<Record<PlaceId, IslandLabel>> = {};
+    const ready = s.pillows.some((p) => p && p.readyAt !== null && p.readyAt <= Date.now());
+    const opening = s.pillows.find((p) => p && p.readyAt !== null && p.readyAt > Date.now());
+    const count = s.pillows.filter(Boolean).length;
+    labels.casa = {
+      text: 'Casa',
+      sub: ready ? 'Travesseiro pronto!' : opening ? `abrindo · ${fmtTime(opening.readyAt! - Date.now())}` : count ? `${count} travesseiro${count > 1 ? 's' : ''}` : 'Travesseiros',
+      alert: ready || (count > 0 && !anyUnlocking(s)),
+    };
+    if (bomDiaAvailable(s)) labels.correio = { text: 'Bom Dia!', alert: true };
+    labels.cartas = { text: 'Cartas' };
+    labels.missoes = { text: 'Missões', alert: missionsReady() };
+    labels.loja = { text: 'Loja', alert: todaysOffers().some((o) => !s.daily.claimed.includes(o.id)) };
+    for (const ar of ARENAS) {
+      const locked = s.trophies < ar.trophies;
+      labels[`arena-${ar.id}` as PlaceId] = { text: ar.name, sub: locked ? `${ar.trophies} troféus` : `Arena ${ar.id}`, dim: locked };
+    }
+    return {
+      labels,
+      mailFlag: bomDiaAvailable(s),
+      boardAlert: missionsReady(),
+      lockedArenas: ARENAS.filter((ar) => s.trophies < ar.trophies).map((ar) => ar.id),
+    };
+  }
+
+  function refreshIsland(): void {
+    if (!island) return;
+    const st = islandState();
+    const key = JSON.stringify(st);
+    if (key === lastIslandKey) return;
+    lastIslandKey = key;
+    island.update(st);
+  }
+
+  function refreshHome(): void {
+    bedRefresh?.();
+    refreshIsland();
+    syncTop();
+  }
+
+  function enterPlace(id: PlaceId): void {
+    const back = () => island?.comeBack();
+    if (id === 'casa') showBed(back);
+    else if (id === 'correio') showBomDia(back);
+    else if (id === 'loja' || id === 'missoes' || id === 'cartas') go(id);
+    else if (id.startsWith('arena-')) {
+      const n = Number(id.split('-')[1]);
+      currentArena = n;
+      const problem = deckProblem(s);
+      if (problem) {
+        toast(problem);
+        go('cartas');
+        return;
+      }
+      cleanupTimer?.();
+      nav.play(n);
+    } else back();
+  }
+
+  function showBed(onClose?: () => void): void {
+    const body = h('div', 'bed-wrap');
+    bedRefresh = () => {
+      pillowEls = s.pillows.map((p, i) => pillowSlot(p, i));
+      body.replaceChildren(h('div', 'bed', [h('div', 'pillow-row', pillowEls)]));
+      updatePillowTimers();
+    };
+    bedRefresh();
+    modal('Travesseiros', [h('p', 'modal-text', 'Durma em cima de um travesseiro para abrir. Um de cada vez.'), body], 'bed-modal', () => {
+      bedRefresh = null;
+      onClose?.();
+    });
+  }
+
+  function homePage(): void {
+    island?.destroy();
+    const st = islandState();
+    lastIslandKey = JSON.stringify(st);
+    island = new IslandView({ ...st, look: s.look, intro: !introDone, spawn: spawnNext, onEnter: enterPlace, onGuardian: () => go('perfil') });
+    introDone = true;
+    spawnNext = undefined;
+
+    // trilha de troféus (topo)
+    const arena = ARENAS.find((a) => a.id === currentArena) ?? ARENAS[0];
+    const next = ARENAS.find((a) => a.trophies > s.trophies);
+    const prevT = [...ARENAS].reverse().find((a) => a.trophies <= s.trophies)?.trophies ?? 0;
+    const to = next?.trophies ?? prevT + 500;
+    const pct = Math.max(0, Math.min(1, (s.trophies - prevT) / Math.max(1, to - prevT)));
+    const road = h('div', 'road well isle-road', [
+      img(trophyIcon()),
+      h('b', 'road-n', String(s.trophies)),
+      h('div', 'road-bar', [h('i', 'road-fill')]),
+      h('small', '', next ? `${next.name}: ${next.trophies}` : 'Arena máxima'),
+    ]);
+    (road.querySelector('.road-fill') as HTMLElement).style.width = `${pct * 100}%`;
+
+    // JOGAR (embaixo), com troca de arena
+    const ai = ARENAS.indexOf(arena);
+    const prev = h('button', 'arena-arrow left', '‹');
+    const nxt = h('button', 'arena-arrow right', '›');
+    prev.disabled = ai === 0;
+    nxt.disabled = ai === ARENAS.length - 1;
+    prev.addEventListener('click', () => {
+      currentArena = ARENAS[Math.max(0, ai - 1)].id;
+      homePage();
+    });
+    nxt.addEventListener('click', () => {
+      currentArena = ARENAS[Math.min(ARENAS.length - 1, ai + 1)].id;
+      homePage();
+    });
+    const play = h('button', 'play-btn', [img(tabIcon('jogar'), 'play-ico'), h('div', 'play-txt', [h('b', '', 'JOGAR'), h('small', '', arena.name)])]);
+    play.addEventListener('click', () => {
+      const problem = deckProblem(s);
+      if (problem) {
+        toast(problem);
+        go('cartas');
+        return;
+      }
+      island?.enterNow(`arena-${arena.id}` as PlaceId);
+    });
+    const hint = h('div', 'isle-hint', 'Toque no chão para andar · toque nos lugares para entrar');
+    page.replaceChildren(h('section', 'home-isle', [island.el, road, h('div', 'isle-bottom', [prev, play, nxt]), hint]));
+  }
+
+  function pillowSlot(p: SaveData['pillows'][number], i: number): HTMLElement {
+    if (!p) return h('div', 'pillow-slot empty', [img(pillowIcon('fronha'), 'ghost'), h('small', '', 'Vazio'), h('i', '', 'Vença p/ ganhar')]);
+    const def = PILLOWS[p.kind];
+    const el = h('button', `pillow-slot k-${p.kind}`, [img(pillowIcon(p.kind), 'pillow-img'), h('small', 'p-name', def.name.replace('Travesseiro ', '')), h('b', 'p-time', `${def.hours}h`)]);
+    el.addEventListener('click', () => {
+      const slot = s.pillows[i]!;
+      if (slot.readyAt === null) {
+        if (anyUnlocking(s)) {
+          const gems = gemsToOpen(def.hours * 3600000);
+          confirmBox(def.name, `Já tem um travesseiro abrindo. Abrir este agora por ${gems} gemas?`, `Abrir (${gems} 💎)`, () => openNowFor(i, gems));
+          return;
+        }
+        slot.readyAt = Date.now() + def.hours * 3600000;
+        save();
+        toast(`Dormindo em cima do ${def.name}...`);
+        refreshHome();
+      } else if (slot.readyAt > Date.now()) {
+        const gems = gemsToOpen(slot.readyAt - Date.now());
+        confirmBox(def.name, `Faltam ${fmtTime(slot.readyAt - Date.now())}. Abrir agora?`, `Abrir (${gems} 💎)`, () => openNowFor(i, gems));
+      } else {
+        s.pillows[i] = null;
+        save();
+        openPillow(slot.kind);
+        refreshHome();
+      }
+    });
+    return el;
+  }
+
+  function openNowFor(i: number, gems: number): void {
+    const slot = s.pillows[i];
+    if (!slot) return;
+    if (s.gems < gems) {
+      toast('Gemas insuficientes');
+      return;
+    }
+    s.gems -= gems;
+    s.pillows[i] = null;
+    save();
+    openPillow(slot.kind);
+    refreshHome();
+  }
+
+  function updatePillowTimers(): void {
+    s.pillows.forEach((p, i) => {
+      const el = pillowEls[i];
+      if (!p || !el) return;
+      const t = el.querySelector('.p-time') as HTMLElement | null;
+      if (!t) return;
+      if (p.readyAt === null) {
+        t.textContent = anyUnlocking(s) ? `${PILLOWS[p.kind].hours}h` : 'Dormir';
+        el.classList.toggle('can-start', !anyUnlocking(s));
+      } else if (p.readyAt > Date.now()) {
+        t.textContent = fmtTime(p.readyAt - Date.now());
+        el.classList.add('unlocking');
+      } else {
+        t.textContent = 'ABRIR!';
+        el.classList.add('ready');
+        el.classList.remove('unlocking');
+      }
+    });
+  }
+
+  // ---------------- LOJA ----------------
+  function shopPage(): void {
+    const offers = todaysOffers().map((o) => {
+      const card = CARDS[o.cardId];
+      const bought = s.daily.claimed.includes(o.id);
+      const btn = h('button', `price ${bought ? 'sold' : ''}`, bought ? [h('span', '', 'Comprado')] : [img(gemIcon()), h('b', '', String(o.gems))]);
+      btn.addEventListener('click', () => {
+        if (bought) return;
+        if (s.gems < o.gems) return toast('Gemas insuficientes');
+        s.gems -= o.gems;
+        s.cards[o.cardId].copies += o.copies;
+        s.daily.claimed.push(o.id);
+        save();
+        toast(`+${o.copies} ${card.name}`);
+        shopPage();
+        syncTop();
+      });
+      return h('div', 'offer pp', [h('div', 'offer-card', [pixelMini(card), h('b', 'loot-n', `×${o.copies}`)]), btn]);
+    });
+
+    const pillows = (Object.keys(PILLOW_PRICES) as PillowKind[]).map((k) => {
+      const price = PILLOW_PRICES[k]!;
+      const btn = h('button', 'price', [img(gemIcon()), h('b', '', String(price))]);
+      btn.addEventListener('click', () => {
+        if (s.gems < price) return toast('Gemas insuficientes');
+        confirmBox(PILLOWS[k].name, `Comprar e abrir agora por ${price} gemas?`, 'Comprar', () => {
+          s.gems -= price;
+          save();
+          openPillow(k);
+        });
+      });
+      return h('div', `shop-pillow pp k-${k}`, [img(pillowIcon(k), 'pillow-img'), h('small', '', PILLOWS[k].name.replace('Travesseiro ', '')), btn]);
+    });
+
+    const dust = DUST_PACKS.map((d) => {
+      const btn = h('button', 'price', [img(gemIcon()), h('b', '', String(d.gems))]);
+      btn.addEventListener('click', () => {
+        if (s.gems < d.gems) return toast('Gemas insuficientes');
+        s.gems -= d.gems;
+        s.dust += d.dust;
+        save();
+        toast(`+${d.dust} Poeira de Sonho`);
+        syncTop();
+      });
+      return h('div', 'pack pp', [img(dustIcon(), 'pack-img'), h('b', '', `${d.dust}`), h('small', '', 'Poeira'), btn]);
+    });
+
+    const gems = GEM_PACKS.map((g, i) => {
+      const btn = h('button', 'price real', [h('b', '', g.price)]);
+      btn.addEventListener('click', () =>
+        confirmBox('Compra simulada', `Pagamentos reais chegam na versão 1.0. Nesta versão de teste, você recebe ${g.gems} gemas de graça.`, 'Receber', () => {
+          s.gems += g.gems;
+          save();
+          syncTop();
+          toast(`+${g.gems} gemas`);
+        }),
+      );
+      const icons = h('div', 'gem-pile', Array.from({ length: Math.min(4, i + 1) }, () => img(gemIcon())));
+      return h('div', `pack gems pp ${i === 0 ? 'first' : ''}`, [i === 0 ? h('span', 'badge', '2× na 1ª') : h('i'), icons, h('b', '', String(g.gems)), h('small', '', 'Gemas'), btn]);
+    });
+
+    page.replaceChildren(
+      h('section', 'shop', [
+        h('div', 'section-title', [h('span', '', 'Ofertas do dia')]),
+        h('div', 'offer-row', offers),
+        h('div', 'section-title', [h('span', '', 'Travesseiros')]),
+        h('div', 'shop-pillows', pillows),
+        h('div', 'section-title', [h('span', '', 'Poeira de Sonho')]),
+        h('div', 'pack-row', dust),
+        h('div', 'section-title', [h('span', '', 'Gemas')]),
+        h('div', 'pack-row gems-row', gems),
+      ]),
+    );
+  }
+
+  // ---------------- CARTAS: decks e coleção ----------------
+  let cardsSub: 'decks' | 'colecao' = 'decks';
+  let deckLayer: Layer = 'sonho';
+  let picking: string | null = null;
+
+  function cardsPage(): void {
+    const subDecks = h('button', `sub ${cardsSub === 'decks' ? 'on' : ''}`, 'Decks');
+    const subCol = h('button', `sub ${cardsSub === 'colecao' ? 'on' : ''}`, 'Coleção');
+    subDecks.addEventListener('click', () => {
+      cardsSub = 'decks';
+      cardsPage();
+    });
+    subCol.addEventListener('click', () => {
+      cardsSub = 'colecao';
+      cardsPage();
+    });
+    const head = h('div', 'subtabs', [subDecks, subCol]);
+    page.replaceChildren(h('section', 'cards', [head, cardsSub === 'decks' ? decksView() : collectionView()]));
+  }
+
+  function levelBadge(id: string): HTMLElement {
+    return h('i', 'lv', `Nv ${s.cards[id].level}`);
+  }
+
+  function decksView(): HTMLElement {
+    const deck = s.decks[deckLayer];
+    const other: Layer = deckLayer === 'sonho' ? 'pesadelo' : 'sonho';
+    const lb = (l: Layer) => {
+      const b = h('button', `layer-btn ${l} ${deckLayer === l ? 'on' : ''}`, `Deck do ${LAYER_NAME[l]}`);
+      b.addEventListener('click', () => {
+        deckLayer = l;
+        picking = null;
+        cardsPage();
+      });
+      return b;
+    };
+    const slots = deck.map((id, i) => {
+      const el = h('button', `deck-slot ${picking ? 'pick' : ''}`, [pixelMini(CARDS[id]), levelBadge(id)]);
+      el.addEventListener('click', () => {
+        if (!picking) return toast('Escolha uma carta lá embaixo para trocar');
+        deck[i] = picking;
+        picking = null;
+        save();
+        cardsPage();
+      });
+      return el;
+    });
+    const avg = deck.reduce((a, id) => a + CARDS[id].cost, 0) / deck.length;
+    const problem = deckProblem(s);
+
+    const pool = ALL_CARDS.filter((c) => c.layer === deckLayer || c.layer === 'lucida').map((c) => {
+      const inThis = deck.includes(c.id);
+      const inOther = s.decks[other].includes(c.id);
+      const el = h('button', `pool-card ${inThis ? 'in' : ''} ${picking === c.id ? 'picked' : ''}`, [
+        pixelMini(c),
+        levelBadge(c.id),
+        inThis ? h('span', 'pool-tag', 'No deck') : inOther ? h('span', 'pool-tag other', `No ${LAYER_NAME[other]}`) : h('i'),
+      ]);
+      el.addEventListener('click', () => {
+        if (inThis) return toast('Já está neste deck');
+        if (inOther) return toast(`${c.name} está no deck do ${LAYER_NAME[other]}. Tire de lá primeiro.`);
+        picking = picking === c.id ? null : c.id;
+        cardsPage();
+      });
+      return el;
+    });
+
+    return h('div', 'decks', [
+      h('div', 'layer-switch', [lb('sonho'), lb('pesadelo')]),
+      h('div', `deck-board pp ${deckLayer}`, [
+        h('div', 'deck-info', [h('span', '', `Custo médio ${avg.toFixed(1)}`), problem ? h('span', 'warn', problem) : h('span', 'ok', 'Deck pronto')]),
+        h('div', 'deck-grid', slots),
+      ]),
+      h('p', 'hint', picking ? `Toque no lugar do deck onde ${CARDS[picking].name} vai entrar` : 'Toque numa carta abaixo e depois no lugar do deck. Lúcidas cabem em qualquer deck, mas só em um.'),
+      h('div', 'pool-grid', pool),
+    ]);
+  }
+
+  function collectionView(): HTMLElement {
+    const grid = h(
+      'div',
+      'col-grid2',
+      ALL_CARDS.map((c, i) => {
+        const p = s.cards[c.id];
+        const cost = upgradeCost(p.level);
+        const pct = cost ? Math.min(1, p.copies / cost.copies) : 1;
+        const can = cost && p.copies >= cost.copies && s.dust >= cost.dust;
+        const bar = h('div', `copies ${can ? 'can' : ''}`, [h('i', 'copies-fill'), h('span', '', cost ? `${p.copies}/${cost.copies}` : 'MÁX')]);
+        (bar.querySelector('.copies-fill') as HTMLElement).style.width = `${pct * 100}%`;
+        const el = h('button', 'col-item', [pixelCard(c, { number: i + 1, total: ALL_CARDS.length }), levelBadge(c.id), bar]);
+        el.addEventListener('click', () => cardViewer(i));
+        return el;
+      }),
+    );
+    return h('div', 'collection2', [grid]);
+  }
+
+  function cardViewer(i: number): void {
+    const c = ALL_CARDS[i];
+    const p = s.cards[c.id];
+    const cost = upgradeCost(p.level);
+    const big = pixelCard(c, { number: i + 1, total: ALL_CARDS.length, interactive: true });
+    big.classList.add('big');
+    const info = h('div', 'upg', [
+      h('b', '', `Nível ${p.level}${p.level >= MAX_LEVEL ? ' (máximo)' : ''}`),
+      cost ? h('small', '', `Para o nível ${p.level + 1}: ${cost.copies} cópias + ${cost.dust} Poeira (você tem ${p.copies} cópias)`) : h('small', '', 'Esta carta está no nível máximo'),
+    ]);
+    const up = h('button', `btn primary ${cost && p.copies >= cost.copies && s.dust >= cost.dust ? '' : 'disabled'}`, cost ? [img(dustIcon()), h('span', '', ` Melhorar (${cost.dust})`)] : [h('span', '', 'Máximo')]);
+    const close = modal(c.name, [h('div', 'viewer-card', [big]), h('p', 'hint', 'Toque na carta para virar'), info, up], 'card-modal');
+    up.addEventListener('click', () => {
+      if (!cost) return;
+      if (p.copies < cost.copies) return toast(`Faltam ${cost.copies - p.copies} cópias`);
+      if (s.dust < cost.dust) return toast('Poeira de Sonho insuficiente');
+      p.copies -= cost.copies;
+      s.dust -= cost.dust;
+      p.level++;
+      save();
+      syncTop();
+      close();
+      toast(`${c.name} subiu para o nível ${p.level}! (+8% vida e dano)`);
+      cardsPage();
+    });
+  }
+
+  // ---------------- MISSÕES ----------------
+  let resetEl: HTMLElement | null = null;
+  function missionsPage(): void {
+    const list = todaysMissions().map((m) => {
+      const val = Math.min(m.goal, s.daily[m.stat]);
+      const done = val >= m.goal;
+      const claimed = s.daily.claimed.includes(m.id);
+      const rew = h('div', 'm-reward', m.reward.gems ? [img(gemIcon()), h('b', '', String(m.reward.gems))] : [img(dustIcon()), h('b', '', String(m.reward.dust))]);
+      const btn = h('button', `btn small ${done && !claimed ? 'primary' : 'disabled'}`, claimed ? 'Feito' : done ? 'Pegar' : `${val}/${m.goal}`);
+      btn.addEventListener('click', () => {
+        if (!done || claimed) return;
+        s.daily.claimed.push(m.id);
+        s.gems += m.reward.gems ?? 0;
+        s.dust += m.reward.dust ?? 0;
+        save();
+        syncTop();
+        toast('Recompensa coletada!');
+        missionsPage();
+      });
+      const bar = h('div', 'm-bar', [h('i', '')]);
+      (bar.firstChild as HTMLElement).style.width = `${(val / m.goal) * 100}%`;
+      return h('div', `mission pp ${claimed ? 'claimed' : done ? 'done' : ''}`, [h('div', 'm-text', [h('b', '', m.text), bar]), rew, btn]);
+    });
+    resetEl = h('small', 'reset', '');
+    const bdBtn = h('button', `bomdia-card pp ${bomDiaAvailable(s) ? 'ready' : ''}`, [
+      img(pillowIcon('estrelado'), 'pillow-img'),
+      h('div', '', [h('b', '', 'Travesseiro do Bom Dia'), h('small', '', bomDiaAvailable(s) ? 'Disponível agora!' : `Sequência: ${s.bomDia.streak} dia(s)`)]),
+    ]);
+    bdBtn.addEventListener('click', () => showBomDia());
+    page.replaceChildren(h('section', 'missions', [bdBtn, h('div', 'section-title', [h('span', '', 'Missões de hoje')]), ...list, resetEl]));
+    updateResetTimer();
+  }
+
+  function updateResetTimer(): void {
+    if (!resetEl) return;
+    const now = new Date();
+    const mid = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+    resetEl.textContent = `Novas missões em ${fmtTime(mid - now.getTime())}`;
+  }
+
+  // ---------------- PERFIL ----------------
+  function profilePage(): void {
+    const games = s.wins + s.losses + s.draws;
+    const rate = games ? Math.round((s.wins / games) * 100) : 0;
+    const levels = Object.values(s.cards).reduce((a, c) => a + c.level, 0);
+    const stat = (label: string, value: string, icon?: string) => h('div', 'stat pp', [icon ? img(icon) : h('i'), h('b', '', value), h('small', '', label)]);
+    const rename = h('button', 'btn small', 'Mudar nome');
+    rename.addEventListener('click', () => {
+      const n = window.prompt('Seu nome de Guardião:', s.name);
+      if (n && n.trim()) {
+        s.name = n.trim().slice(0, 16);
+        save();
+        syncTop();
+        profilePage();
+      }
+    });
+    const wardrobe = h('button', 'btn small primary', 'Guarda-roupa');
+    wardrobe.addEventListener('click', showWardrobe);
+    const reset = h('button', 'btn danger small', 'Recomeçar progresso');
+    reset.addEventListener('click', () =>
+      confirmBox('Recomeçar?', 'Isso apaga troféus, cartas, gemas e travesseiros deste aparelho.', 'Apagar tudo', () => {
+        resetSave();
+        showApp(root, nav, 'jogar');
+      }),
+    );
+    page.replaceChildren(
+      h('section', 'profile', [
+        h('div', 'prof-head pp', [
+          h('div', 'avatar-frame big', [img(guardianPortrait(s.look))]),
+          h('div', '', [h('b', 'prof-name', s.name), h('small', '', `Guardião nível ${s.level}`), h('div', 'prof-btns', [rename, wardrobe])]),
+        ]),
+        h('div', 'stat-grid', [
+          stat('Troféus', String(s.trophies), trophyIcon()),
+          stat('Recorde', String(s.bestTrophies), trophyIcon()),
+          stat('Vitórias', String(s.wins), starIcon()),
+          stat('Derrotas', String(s.losses)),
+          stat('Aproveitamento', `${rate}%`),
+          stat('Níveis de cartas', String(levels)),
+        ]),
+        h('div', 'row', [reset]),
+      ]),
+    );
+  }
+
+  function showWardrobe(): void {
+    const look = { ...s.look };
+    const preview = guardianPreview(() => look, 6);
+    const ok = h('button', 'btn primary', 'Salvar');
+    const close = modal('Guarda-roupa', [h('div', 'onb-stage small', [preview.el]), lookEditor(look, () => {}), ok], 'wardrobe-modal', preview.stop);
+    ok.addEventListener('click', () => {
+      s.look = look;
+      save();
+      syncTop();
+      close();
+      toast('Visual novo!');
+      if (current === 'perfil') profilePage();
+    });
+  }
+
+  // ---------------- resultado da partida (por cima do início) ----------------
+  function showResult(r: BattleResult, rw: MatchRewards): void {
+    const title = r.winner === 'player' ? 'Vitória!' : r.winner === 'enemy' ? 'Você acordou...' : 'Empate';
+    const rows = r.rounds.map((x, i) =>
+      h('div', `res-row ${x.layer}`, [
+        h('span', '', `Rodada ${i + 1} · ${LAYER_NAME[x.layer]}${x.ko ? (x.ko === 'player' ? ' · Apagão!' : ' · apagou') : ''}`),
+        h('b', 'blue', String(x.score.player)),
+        h('b', 'red', String(x.score.enemy)),
+      ]),
+    );
+    const sign = rw.trophyDelta > 0 ? '+' : '';
+    const gains = h('div', 'gains', [
+      h('div', 'gain', [img(trophyIcon()), h('b', '', `${sign}${rw.trophyDelta}`)]),
+      h('div', 'gain', [img(starIcon()), h('b', '', `+${rw.xp} XP`)]),
+      rw.pillow ? h('div', 'gain', [img(pillowIcon(rw.pillow)), h('b', '', PILLOWS[rw.pillow].name.replace('Travesseiro ', ''))]) : rw.pillowLost ? h('div', 'gain lost', [h('small', '', 'Espaços de travesseiro cheios')]) : h('i'),
+    ]);
+    const again = h('button', 'btn primary', 'Jogar de novo');
+    const ok = h('button', 'btn', 'Continuar');
+    const close = modal(title, [
+      h('div', `res-title ${r.winner}`, title),
+      h('div', 'res-table', [h('div', 'res-row head', [h('span', ''), h('b', 'blue', 'Você'), h('b', 'red', 'Bot')]), ...rows, h('div', 'res-row total', [h('span', '', 'Total'), h('b', 'blue', String(r.total.player)), h('b', 'red', String(r.total.enemy))])]),
+      gains,
+      rw.levelUp ? h('div', 'levelup', `Subiu para o nível ${s.level}! +10 gemas`) : h('i'),
+      h('div', 'row', [ok, again]),
+    ], `result-modal ${r.winner}`);
+    ok.addEventListener('click', close);
+    again.addEventListener('click', () => {
+      close();
+      cleanupTimer?.();
+      nav.play(r.arenaId);
+    });
+  }
+
+  go(tab);
+  if (after) showResult(after.result, after.rewards);
+  else if (bomDiaAvailable(s) && tab === 'jogar') setTimeout(() => showBomDia(), introDone ? 2600 : 600);
+}

@@ -249,6 +249,37 @@ export class IslandView {
     this.startEnter(id);
   }
 
+  // ---------------- tour guiado ----------------
+  /** leva a câmera até um lugar (e para de seguir o Guardião) */
+  focusPlace(id: PlaceId, z = Z_REST): void {
+    const pl = PLACES.find((p) => p.id === id);
+    if (!pl) return;
+    this.manual = true;
+    this.zoomTo(z, pl.ax, pl.ay - 16, 0.7);
+  }
+
+  /** mostra o Guardião (passo sem lugar) */
+  focusGuardian(): void {
+    this.manual = true;
+    this.zoomTo(Z_REST, this.guard.x, this.guard.y - 10, 0.6);
+  }
+
+  /** a câmera volta a seguir o Guardião */
+  release(): void {
+    this.manual = false;
+    this.zoomTo(Z_REST, this.guard.x, this.guard.y - 10, 0.6);
+  }
+
+  /** retângulo de um lugar na tela (coordenadas da janela) */
+  placeRect(id: PlaceId): { left: number; top: number; width: number; height: number } | null {
+    const pl = PLACES.find((p) => p.id === id);
+    if (!pl) return null;
+    const r = this.canvas.getBoundingClientRect();
+    const [x0, y0] = this.toScreen(pl.hit.x, pl.hit.y);
+    const [x1, y1] = this.toScreen(pl.hit.x + pl.hit.w, pl.hit.y + pl.hit.h);
+    return { left: r.left + x0, top: r.top + y0, width: x1 - x0, height: y1 - y0 };
+  }
+
   comeBack(): void {
     this.entering = 0;
     this.enterId = null;

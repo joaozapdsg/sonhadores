@@ -36,6 +36,7 @@ import { IslandView, type IslandLabel } from './island';
 import { badgeCeremony, burst, confetti, countUp, levelUpCeremony, upgradeCeremony } from './celebrate';
 import { BADGES, UNLOCKS, hasFeature, unlockLevel, CHOP_XP, FISH_COOLDOWN_MS, RANKS as RANKS_LIST, addXp, checkBadges, chopsLeft, levelReward, rankIndex, rankOf, rollCatch, stumpsNow } from '../game/progress';
 import { openPack } from './packOpen';
+import { runTour, type TourStep } from './islandTour';
 import { getPrefs, playMusic, setPrefs, sfx } from '../audio/sound';
 import { guardianPreview, lookEditor } from './onboarding';
 import { TIER_NAME, pixelCard, pixelMini } from './pixelCard';
@@ -204,6 +205,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
         () => {
           syncTop();
           if (current === 'perfil') profilePage();
+          if (levels.length) showUnlockTips();
           then();
         },
       );
@@ -430,6 +432,63 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     });
   }
 
+  let playBtn: HTMLElement | null = null;
+  let nightChipEl: HTMLElement | null = null;
+  let touring = false;
+
+  /** o tour da Ilha (uma vez, logo depois do tutorial) */
+  const TOUR: TourStep[] = [
+    { title: 'Ilha do Guardião', text: 'Aqui é a sua casa entre as batalhas. Toque no chão para andar e nos lugares para entrar.' },
+    { place: 'casa', title: 'Casa', text: 'Os pacotes que você ganha descansam na cama até ficarem prontos. Tem um te esperando!' },
+    { place: 'cartas', title: 'Biblioteca', text: 'Monte seus decks do Sonho e do Pesadelo e melhore suas cartas.' },
+    { place: 'loja', title: 'Loja', text: 'Ofertas de cartas que mudam todo dia, pacotes e Poeira.' },
+    { place: 'missoes', title: 'Mural de missões', text: 'Três tarefas por dia que dão Poeira e Gemas.' },
+    { place: 'correio', title: 'Correio', text: 'Um presente de Bom Dia toda vez que você volta. Não quebre a sequência!' },
+    { place: 'arena-1', title: 'Portais', text: 'As arenas ficam na beira da ilha. Vença para ganhar troféus e abrir as próximas.' },
+    { place: 'lago', title: 'Mais coisas pela frente', text: 'Subindo de nível você libera a pesca, as expedições de balão e o Rei Pesadelo.' },
+    { el: () => playBtn, title: 'Pronto!', text: 'Toque em JOGAR quando quiser batalhar. Boa sorte, Guardião!' },
+  ];
+
+  /** dica quando um recurso libera: a câmera vai até ele */
+  const TIPS: Record<string, TourStep> = {
+    pesca: { place: 'lago', title: 'Liberou: pesca e lenha', text: 'Toque no lago e fisgue quando aparecer o "!". Cortar árvores também dá XP.' },
+    expedicoes: { place: 'expedicao', title: 'Liberou: Expedições', text: 'Mande cartas viajarem no balão e volte depois para pegar o que elas trouxeram.' },
+    noites: { el: () => nightChipEl, title: 'Liberou: Noite do dia', text: 'Todo dia um bônus diferente. Toque aqui para ver o de hoje.' },
+    chefao: { place: 'chefao', title: 'O Rei Pesadelo apareceu', text: 'Enfrente ele uma vez por dia. Quanto mais dano, melhor o prêmio.' },
+  };
+
+  function maybeTour(): void {
+    if (touring || s.tourDone || !s.tutorialDone || current !== 'jogar' || !island) return;
+    touring = true;
+    runTour(screen, island, s.look, TOUR, () => {
+      touring = false;
+      s.tourDone = true;
+      // o que já está liberado foi apresentado no tour: sem dica repetida depois
+      s.tipsSeen = [...new Set([...(s.tipsSeen ?? []), ...UNLOCKS.filter((u) => hasFeature(s, u.id)).map((u) => u.id)])];
+      save();
+      island?.release();
+    });
+  }
+
+  /** depois de subir de nível: mostra onde fica o que acabou de liberar */
+  function showUnlockTips(): void {
+    const pending = UNLOCKS.filter((u) => hasFeature(s, u.id) && !(s.tipsSeen ?? []).includes(u.id));
+    if (!pending.length || touring || current !== 'jogar') return;
+    s.tipsSeen = [...(s.tipsSeen ?? []), ...pending.map((u) => u.id)];
+    save();
+    // quem fez o tour antes de liberar vê a dica; quem já tinha o recurso só marca como visto
+    if (!s.tourDone) return;
+    homePage();
+    touring = true;
+    setTimeout(() => {
+      if (!island) return (touring = false);
+      runTour(screen, island, s.look, pending.map((u) => TIPS[u.id]), () => {
+        touring = false;
+        island?.release();
+      });
+    }, 400);
+  }
+
   function homePage(): void {
     island?.destroy();
     const st = islandState();
@@ -466,7 +525,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       currentArena = ARENAS[Math.min(ARENAS.length - 1, ai + 1)].id;
       homePage();
     });
-    const play = h('button', 'play-btn', [img(tabIcon('jogar'), 'play-ico'), h('div', 'play-txt', [h('b', '', 'JOGAR'), h('small', '', arena.name)])]);
+    const play = (playBtn = h('button', 'play-btn', [img(tabIcon('jogar'), 'play-ico'), h('div', 'play-txt', [h('b', '', 'JOGAR'), h('small', '', arena.name)])]));
     play.addEventListener('click', () => {
       const problem = deckProblem(s);
       if (problem) {
@@ -479,7 +538,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     const firstVisit = !hintShown;
     hintShown = true;
     const night = tonight();
-    const nightChip = hasFeature(s, 'noites') ? h('button', 'night-chip well', [h('i', 'night-moon'), h('b', '', night.name)]) : h('i');
+    const nightChip = (nightChipEl = hasFeature(s, 'noites') ? h('button', 'night-chip well', [h('i', 'night-moon'), h('b', '', night.name)]) : h('i'));
     nightChip.addEventListener('click', () => toast(night.desc));
     page.replaceChildren(h('section', 'home-isle', [island.el, road, nightChip, h('div', 'isle-bottom', [prev, play, nxt]), firstVisit ? h('div', 'isle-hint', 'Toque no chão para andar') : h('i')]));
   }
@@ -1276,7 +1335,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       h('div', 'row', [ok, again]),
     ]);
     let stop = () => {};
-    let next = () => {};
+    let next = () => maybeTour();
     const close = modal(title, [body], `result-modal ${r.winner}`, () => {
       stop();
       setTimeout(() => celebrate(rw.levels, next), 200);
@@ -1311,5 +1370,14 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
   if (bossAfter) showBossResult(bossAfter);
   else if (after) showResult(after.result, after.rewards);
   else if (bomDiaAvailable(s) && tab === 'jogar') setTimeout(() => showBomDia(), introDone ? 2600 : 600);
-  else setTimeout(() => celebrate(), introDone ? 2600 : 700);
+  else
+    setTimeout(
+      () =>
+        celebrate([], () => {
+          // quem já tinha os recursos antes das dicas existirem não recebe dica atrasada
+          if (s.tourDone) showUnlockTips();
+          maybeTour();
+        }),
+      introDone ? 2600 : 2700,
+    );
 }

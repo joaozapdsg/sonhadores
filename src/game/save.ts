@@ -75,6 +75,10 @@ export interface SaveData {
   trees: Record<string, number>;
   /** cortes de hoje (tem limite diário) */
   chops: { date: string; n: number };
+  /** já fez o tour guiado pela Ilha */
+  tourDone: boolean;
+  /** dicas de recurso novo já mostradas (pesca, expedições…) */
+  tipsSeen: string[];
 }
 
 export const today = (): string => {
@@ -122,6 +126,8 @@ function defaults(): SaveData {
     fishCount: 0,
     trees: {},
     chops: { date: '', n: 0 },
+    tourDone: false,
+    tipsSeen: [],
   };
 }
 

@@ -14,6 +14,8 @@ import { randomLook } from './pixel/guardian';
 import { showSpriteSheet } from './ui/devSprites';
 
 installUiKit();
+// app instalável e offline (só na versão publicada)
+if (import.meta.env.PROD && 'serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 installAudioUnlock();
 const root = document.getElementById('app')!;
 

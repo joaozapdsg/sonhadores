@@ -1322,3 +1322,14 @@
   animation: fish-bang 0.25s cubic-bezier(0.3, 1.8, 0.4, 1) both, pick 0.3s 0.25s ease-in-out infinite;
 }
 @keyframes fish-bang { from { transform: scale(0.2); } }
+/* o que liberou no nível */
+.lv-unlocks { position: relative; display: flex; flex-direction: column; gap: 8px; opacity: 0; transform: scale(0.85); transition: opacity 0.3s, transform 0.45s cubic-bezier(0.3, 1.5, 0.4, 1); }
+.lv-unlocks.show { opacity: 1; transform: none; }
+.lv-unlock { display: flex; flex-direction: column; align-items: center; padding: 8px 18px 10px; border: 3px solid transparent; border-image: var(--b-blue) 4 4 6 4 fill / 12px 12px 18px stretch; text-align: center; }
+.lv-unlock small { font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; color: #bfe0ff; }
+.lv-unlock b { font-size: 22px; font-weight: 400; color: #fff; text-shadow: 0 2px 0 var(--ink); }
+.lv-unlock span { font-size: 14px; color: #e6f0ff; }
+.path-unlock { position: absolute; bottom: -18px; white-space: nowrap; font-size: 11px; padding: 1px 5px 2px; color: #fff; background: #3a6ad0; border: 2px solid var(--ink); }
+.path-node { padding-bottom: 18px; }
+.path-unlock { position: static; margin-top: -4px; font-size: 11px; line-height: 1.1; padding: 1px 5px 3px; max-width: 70px; white-space: normal; text-align: center; }
+.path-node { padding-bottom: 0; }

@@ -24,10 +24,10 @@ export interface PillowDef {
 }
 
 export const PILLOWS: Record<PillowKind, PillowDef> = {
-  fronha: { kind: 'fronha', name: 'Pacote Cochilo', hours: 3, dust: [60, 100], copies: 4, color: 0xd9ccf5 },
-  fofo: { kind: 'fofo', name: 'Pacote Soneca', hours: 8, dust: [150, 220], copies: 8, guarantee: 'rara', color: 0x8fc0ff },
-  plumas: { kind: 'plumas', name: 'Pacote Sono Profundo', hours: 12, dust: [300, 420], copies: 14, guarantee: 'epica', gems: [2, 6], color: 0xc58bff },
-  estrelado: { kind: 'estrelado', name: 'Pacote Sonho Estrelado', hours: 24, dust: [700, 900], copies: 24, guarantee: 'epica', gems: [8, 15], color: 0xffd24a },
+  fronha: { kind: 'fronha', name: 'Pacote Cochilo', hours: 3, dust: [40, 70], copies: 4, color: 0xd9ccf5 },
+  fofo: { kind: 'fofo', name: 'Pacote Soneca', hours: 8, dust: [100, 150], copies: 8, guarantee: 'rara', color: 0x8fc0ff },
+  plumas: { kind: 'plumas', name: 'Pacote Sono Profundo', hours: 12, dust: [200, 280], copies: 14, guarantee: 'epica', gems: [2, 6], color: 0xc58bff },
+  estrelado: { kind: 'estrelado', name: 'Pacote Sonho Estrelado', hours: 24, dust: [450, 600], copies: 24, guarantee: 'epica', gems: [8, 15], color: 0xffd24a },
 };
 
 /** custo em gemas para abrir agora: 1 gema a cada 10 min restantes (mín. 5) */
@@ -193,8 +193,8 @@ export const GEM_PACKS = [
 // ---------------- melhoria de cartas ----------------
 
 export const MAX_LEVEL = 6;
-const COPIES_NEEDED = [0, 2, 4, 10, 20, 50];
-const DUST_NEEDED = [0, 50, 150, 400, 1000, 2000];
+const COPIES_NEEDED = [0, 2, 8, 22, 45, 90];
+const DUST_NEEDED = [0, 100, 300, 900, 2200, 5000];
 
 export function upgradeCost(level: number): { copies: number; dust: number } | null {
   if (level >= MAX_LEVEL) return null;
@@ -220,7 +220,8 @@ export function leveled(card: CardDef, level: number): CardDef {
 }
 
 export function playerDecks(s: SaveData): Decks {
-  const mk = (ids: string[]) => ids.map((id) => nightBuff({ ...leveled(CARDS[id], s.cards[id]?.level ?? 1), shiny: !!s.cards[id]?.shiny }));
+  const n = nightFor(s);
+  const mk = (ids: string[]) => ids.map((id) => nightBuff({ ...leveled(CARDS[id], s.cards[id]?.level ?? 1), shiny: !!s.cards[id]?.shiny }, n));
   return { sonho: mk(s.decks.sonho), pesadelo: mk(s.decks.pesadelo) };
 }
 
@@ -277,7 +278,7 @@ export interface MatchRewards {
 
 export function applyMatch(s: SaveData, r: MatchReport): MatchRewards {
   const out: MatchRewards = { trophyDelta: 0, xp: 0, dust: 0, levelUp: false, levels: [], pillow: null, pillowLost: false };
-  const night = tonight();
+  const night = nightFor(s);
   if (r.winner === 'player') {
     out.trophyDelta = TROPHY_WIN;
     s.wins++;
@@ -323,7 +324,7 @@ export function applyMatch(s: SaveData, r: MatchReport): MatchRewards {
 // ---------------- Noite do dia: um bônus diferente a cada dia ----------------
 
 export interface Night {
-  id: 'fadas' | 'carneirinhos' | 'estrelada' | 'lua' | 'pesadelo' | 'lucida' | 'calma' | 'natal';
+  id: 'fadas' | 'carneirinhos' | 'estrelada' | 'lua' | 'pesadelo' | 'lucida' | 'calma' | 'natal' | 'nenhuma';
   name: string;
   desc: string;
 }
@@ -337,14 +338,18 @@ export const NIGHTS: Night[] = [
   { id: 'calma', name: 'Noite Calma', desc: 'XP em dobro nas partidas' },
 ];
 const NOITE_DE_NATAL: Night = { id: 'natal', name: 'Noite de Natal', desc: 'Poeira e XP em dobro nas partidas' };
+/** a Noite do dia só vale a partir deste nível do Guardião */
+export const NIGHT_LEVEL = 4;
+const NO_NIGHT: Night = { id: 'nenhuma', name: '', desc: '' };
+/** a noite que vale para este jogador (antes do nível 4, nenhuma) */
+export const nightFor = (s: SaveData): Night => (s.level >= NIGHT_LEVEL ? tonight() : NO_NIGHT);
 export function tonight(): Night {
   const d = new Date();
   if (d.getMonth() === 11 && (d.getDate() === 24 || d.getDate() === 25)) return NOITE_DE_NATAL;
   const day = Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000);
   return NIGHTS[((day % 7) + 7) % 7];
 }
-function nightBuff(card: CardDef): CardDef {
-  const n = tonight();
+function nightBuff(card: CardDef, n: Night): CardDef {
   const k =
     n.id === 'fadas' && card.troop?.flying ? 1.15 : n.id === 'pesadelo' && card.layer === 'pesadelo' ? 1.1 : n.id === 'lucida' && card.layer === 'lucida' ? 1.15 : n.id === 'estrelada' && card.spell ? 1.2 : 1;
   if (k === 1) return card;
@@ -362,8 +367,9 @@ export const pillowHours = (kind: PillowKind) => PILLOWS[kind].hours * (tonight(
 export const EXP_HOURS = [1, 4, 8];
 export function expeditionReward(s: SaveData, cardId: string, hours: number): Reward {
   const lv = s.cards[cardId]?.level ?? 1;
-  const dust = Math.round(hours * 45 * (1 + 0.1 * (lv - 1)) * (0.85 + Math.random() * 0.3));
-  const copies = hours + rnd(0, hours);
+  const dust = Math.round(hours * 22 * (1 + 0.1 * (lv - 1)) * (0.85 + Math.random() * 0.3));
+  // poucas cópias: a expedição é direcionada (você escolhe a carta), então não pode ser a fonte principal
+  const copies = Math.max(1, Math.round(hours / 3)) + rnd(0, 1);
   const gems = hours >= 8 ? rnd(2, 5) : hours >= 4 && Math.random() < 0.35 ? rnd(1, 2) : 0;
   const shiny = !s.cards[cardId]?.shiny && Math.random() < hours / 160;
   return { dust, gems, cards: [{ id: cardId, copies, shiny }] };
@@ -372,7 +378,7 @@ export function expeditionReward(s: SaveData, cardId: string, hours: number): Re
 // ---------------- Chefão: o Rei Pesadelo ----------------
 
 export const BOSS_TIERS = [
-  { dmg: 2500, label: '150 Poeira', reward: { dust: 150, gems: 0, cards: [] } as Reward },
+  { dmg: 2500, label: '100 Poeira', reward: { dust: 100, gems: 0, cards: [] } as Reward },
   { dmg: 5500, label: 'Pacote Sono Profundo', pillow: 'plumas' as PillowKind },
   { dmg: Infinity, label: 'Pacote Sonho Estrelado + 20 Gemas', pillow: 'estrelado' as PillowKind, gems: 20 },
 ];

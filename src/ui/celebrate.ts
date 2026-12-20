@@ -126,6 +126,8 @@ export interface LevelUpInfo {
   packs: { icon: string; name: string }[];
   /** título novo (se mudou de faixa) */
   rank?: { name: string; color: string; portrait: string };
+  /** o que liberou nestes níveis */
+  unlocks?: { name: string; desc: string }[];
   icons: { star: string; gem: string; dust: string };
 }
 
@@ -159,8 +161,11 @@ export function levelUpCeremony(host: HTMLElement, info: LevelUpInfo, onDone: ()
     nm.style.color = info.rank.color;
     rankEl = h('div', 'lv-rank', [frame, h('div', '', [h('small', '', 'Novo título'), nm])]);
   }
+  const unlockEl = info.unlocks?.length
+    ? h('div', 'lv-unlocks', info.unlocks.map((u) => h('div', 'lv-unlock', [h('small', '', 'Liberou'), h('b', '', u.name), h('span', '', u.desc)])))
+    : h('i');
   const ok = h('button', 'btn primary lv-ok', 'Continuar');
-  const wrap = h('div', 'lv-screen', [h('div', 'lv-rays'), head, star, rankEl, prizeRow, ok]);
+  const wrap = h('div', 'lv-screen', [h('div', 'lv-rays'), head, star, rankEl, unlockEl, prizeRow, ok]);
   host.appendChild(wrap);
   sfx('charge');
   setTimeout(() => {
@@ -170,6 +175,7 @@ export function levelUpCeremony(host: HTMLElement, info: LevelUpInfo, onDone: ()
     burst(star, 40, 200);
   }, 700);
   if (info.rank) setTimeout(() => rankEl.classList.add('show'), 1300);
+  if (info.unlocks?.length) setTimeout(() => { unlockEl.classList.add('show'); sfx('portal'); }, info.rank ? 1600 : 1200);
   prizes.forEach((p, i) => setTimeout(() => { p.classList.add('show'); sfx('coin', 0); }, (info.rank ? 1900 : 1300) + i * 260));
   setTimeout(() => ok.classList.add('show'), (info.rank ? 1900 : 1300) + prizes.length * 260 + 200);
   const stop = confetti(wrap, 50);

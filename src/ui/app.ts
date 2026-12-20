@@ -34,7 +34,7 @@ import type { BattleResult } from './battleScreen';
 import { h } from './dom';
 import { IslandView, type IslandLabel } from './island';
 import { badgeCeremony, burst, confetti, countUp, levelUpCeremony, upgradeCeremony } from './celebrate';
-import { BADGES, CHOP_XP, FISH_COOLDOWN_MS, RANKS as RANKS_LIST, addXp, checkBadges, chopsLeft, levelReward, rankIndex, rankOf, rollCatch, stumpsNow } from '../game/progress';
+import { BADGES, UNLOCKS, hasFeature, unlockLevel, CHOP_XP, FISH_COOLDOWN_MS, RANKS as RANKS_LIST, addXp, checkBadges, chopsLeft, levelReward, rankIndex, rankOf, rollCatch, stumpsNow } from '../game/progress';
 import { openPack } from './packOpen';
 import { getPrefs, playMusic, setPrefs, sfx } from '../audio/sound';
 import { guardianPreview, lookEditor } from './onboarding';
@@ -230,6 +230,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
         dust,
         packs,
         rank: rankIndex(to) > rankIndex(from) ? { name: rk.name, color: rk.color, portrait: guardianPortrait(s.look) } : undefined,
+        unlocks: UNLOCKS.filter((u) => u.level > from && u.level <= to).map((u) => ({ name: u.name, desc: u.desc })),
         icons: { star: levelStarIcon(), gem: gemIcon(), dust: dustIcon() },
       },
       badges,
@@ -313,11 +314,14 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     const now = Date.now();
     const expDone = s.expeditions.filter((e) => e && e.endsAt <= now).length;
     const expOut = s.expeditions.filter((e) => e && e.endsAt > now).length;
+    const lockLabel = (text: string, f: Parameters<typeof hasFeature>[1]) => ({ text, sub: `Nível ${unlockLevel(f)}`, dim: true });
     labels.expedicao = { text: 'Expedições', sub: expDone ? `${expDone} voltou!` : expOut ? `${expOut} viajando` : undefined, alert: expDone > 0 || expOut + expDone < 3 };
     const bossToday = s.boss.date === today() && s.boss.claimed;
     labels.chefao = { text: 'Rei Pesadelo', sub: bossToday ? 'volte amanhã' : 'Chefão', alert: !bossToday };
+    if (!hasFeature(s, 'expedicoes')) labels.expedicao = lockLabel('Expedições', 'expedicoes');
+    if (!hasFeature(s, 'chefao')) labels.chefao = lockLabel('Rei Pesadelo', 'chefao');
     const fishWait = (s.fishAt ?? 0) - Date.now();
-    labels.lago = { text: 'Lago', sub: fishWait > 0 ? `peixes em ${fmtTime(fishWait)}` : 'Pescar', alert: fishWait <= 0 };
+    labels.lago = hasFeature(s, 'pesca') ? { text: 'Lago', sub: fishWait > 0 ? `peixes em ${fmtTime(fishWait)}` : 'Pescar', alert: fishWait <= 0 } : lockLabel('Lago', 'pesca');
     if (NATAL) {
       const gift = s.natalGift !== today();
       labels.arvore = { text: 'Árvore de Natal', sub: gift ? 'presente!' : 'Feliz Natal', alert: gift };
@@ -328,6 +332,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       boardAlert: missionsReady(),
       lockedArenas: ARENAS.filter((ar) => s.trophies < ar.trophies).map((ar) => ar.id),
       stumps: stumpsNow(s),
+      lockedFishing: hasFeature(s, 'pesca') ? undefined : `Libera no nível ${unlockLevel('pesca')}`,
       fishReadyAt: s.fishAt ?? 0,
     };
   }
@@ -388,7 +393,13 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     if (id === 'casa') showBed(back);
     else if (id === 'correio') showBomDia(back);
     else if (id === 'loja' || id === 'missoes' || id === 'cartas') go(id);
-    else if (id === 'expedicao') showExpeditions(back);
+    else if (id === 'expedicao' && !hasFeature(s, 'expedicoes')) {
+      toast(`Expedições liberam no nível ${unlockLevel('expedicoes')}`);
+      back();
+    } else if (id === 'chefao' && !hasFeature(s, 'chefao')) {
+      toast(`O Rei Pesadelo aparece no nível ${unlockLevel('chefao')}`);
+      back();
+    } else if (id === 'expedicao') showExpeditions(back);
     else if (id === 'chefao') showBossIntro(back);
     else if (id === 'arvore') natalGift(back);
     else if (id.startsWith('arena-')) {
@@ -468,7 +479,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     const firstVisit = !hintShown;
     hintShown = true;
     const night = tonight();
-    const nightChip = h('button', 'night-chip well', [h('i', 'night-moon'), h('b', '', night.name)]);
+    const nightChip = hasFeature(s, 'noites') ? h('button', 'night-chip well', [h('i', 'night-moon'), h('b', '', night.name)]) : h('i');
     nightChip.addEventListener('click', () => toast(night.desc));
     page.replaceChildren(h('section', 'home-isle', [island.el, road, nightChip, h('div', 'isle-bottom', [prev, play, nxt]), firstVisit ? h('div', 'isle-hint', 'Toque no chão para andar') : h('i')]));
   }
@@ -1010,6 +1021,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
         h('div', 'path-dot', [h('b', '', String(l))]),
         h('div', 'path-prize', [prize, h('small', '', r.pack ? PILLOWS[r.pack].name.replace('Pacote ', '') : `+${r.gems}`)]),
         rankOf(l).min === l && l > 1 ? h('span', 'path-rank', rankOf(l).name) : h('i'),
+        ...UNLOCKS.filter((u) => u.level === l).map((u) => h('span', 'path-unlock', u.name)),
       ]);
       if (state === 'next') {
         const bar = h('div', 'path-xp', [h('i')]);

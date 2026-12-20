@@ -1,5 +1,5 @@
 import { ALL_CARDS } from '../data/cards';
-import { MAX_LEVEL, addPillow, dropPool, xpToNext, type Reward } from './economy';
+import { MAX_LEVEL, NIGHT_LEVEL, addPillow, dropPool, xpToNext, type Reward } from './economy';
 import { today } from './save';
 import type { PillowKind, SaveData } from './save';
 
@@ -22,6 +22,17 @@ export const RANKS: Rank[] = [
 export const rankOf = (level: number): Rank => [...RANKS].reverse().find((r) => level >= r.min)!;
 export const rankIndex = (level: number): number => RANKS.indexOf(rankOf(level));
 
+// ---------------- o que vai liberando com o nível ----------------
+export type Feature = 'pesca' | 'expedicoes' | 'noites' | 'chefao';
+export const UNLOCKS: { id: Feature; level: number; name: string; desc: string }[] = [
+  { id: 'pesca', level: 2, name: 'Pesca e lenha', desc: 'Pesque cartas no lago e corte árvores por XP' },
+  { id: 'expedicoes', level: 3, name: 'Expedições', desc: 'Mande cartas viajarem pelos sonhos' },
+  { id: 'noites', level: NIGHT_LEVEL, name: 'Noite do dia', desc: 'Todo dia um bônus diferente' },
+  { id: 'chefao', level: 5, name: 'Rei Pesadelo', desc: 'O Chefão diário, com prêmios por dano' },
+];
+export const unlockLevel = (f: Feature) => UNLOCKS.find((u) => u.id === f)!.level;
+export const hasFeature = (s: SaveData, f: Feature) => s.level >= unlockLevel(f);
+
 // ---------------- Caminho do Guardião: o prêmio de cada nível ----------------
 export interface LevelReward {
   gems: number;
@@ -30,7 +41,7 @@ export interface LevelReward {
 }
 export function levelReward(level: number): LevelReward {
   const pack: PillowKind | undefined = level % 10 === 0 ? 'estrelado' : level % 5 === 0 ? 'plumas' : level % 2 === 0 ? 'fofo' : undefined;
-  return { gems: 10 + Math.floor(level / 5) * 5, dust: 60 + level * 20, pack };
+  return { gems: 10 + Math.floor(level / 5) * 5, dust: 40 + level * 10, pack };
 }
 /** entrega o prêmio de um nível; se a cama estiver cheia, o pacote vira gemas */
 export function grantLevel(s: SaveData, level: number): LevelReward & { packLost?: boolean } {
@@ -130,7 +141,7 @@ export function rollCatch(trophies: number): Catch {
   const a = pick();
   let b = pick();
   for (let k = 0; k < 6 && b.id === a.id; k++) b = pick();
-  const copies = (r: string) => (r === 'comum' ? 3 + Math.floor(Math.random() * 3) : r === 'rara' ? 2 + Math.floor(Math.random() * 2) : 1);
+  const copies = (r: string) => (r === 'comum' ? 2 + Math.floor(Math.random() * 2) : 1);
   const cards: Reward['cards'] = [{ id: a.id, copies: copies(a.rarity) }];
   if (b.id !== a.id && Math.random() < 0.5) cards.push({ id: b.id, copies: copies(b.rarity) });
   if (Math.random() < 1 / 60) cards[cards.length - 1].shiny = true;

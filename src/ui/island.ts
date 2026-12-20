@@ -68,6 +68,8 @@ export interface IslandOpts {
   stumps?: number[];
   /** quando dá para pescar de novo (ms); 0 = já */
   fishReadyAt?: number;
+  /** pesca e lenha ainda travadas: a mensagem que aparece */
+  lockedFishing?: string;
   /** fisgou um peixe: o app sorteia o prêmio */
   onFish?: () => void;
   /** cortou a árvore i: devolve o XP ganho, ou null se cansou por hoje */
@@ -401,6 +403,10 @@ export class IslandView {
     const ti = TREES.findIndex(([x, y], i) => !stumps.includes(i) && Math.abs(wx - x) < 9 && wy > y - 30 && wy < y + 1);
     if (ti >= 0 && this.opts.onChop) {
       const [x, y] = TREES[ti];
+      if (this.opts.lockedFishing) {
+        this.floatText(x, y - 32, this.opts.lockedFishing);
+        return;
+      }
       this.treeTarget = ti;
       this.walkTo([x + (this.guard.x < x ? -6 : 6), y + 3], null);
       return;
@@ -451,6 +457,10 @@ export class IslandView {
 
   // ---------------- pescar ----------------
   private startFish(): void {
+    if (this.opts.lockedFishing) {
+      this.floatText(POND.x, POND.y - 12, this.opts.lockedFishing);
+      return;
+    }
     const ready = this.opts.fishReadyAt ?? 0;
     if (Date.now() < ready) {
       const min = Math.ceil((ready - Date.now()) / 60000);

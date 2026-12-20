@@ -66,6 +66,6 @@ export class Match {
 
   private makeBattle(i: number): Battle {
     const layer = this.arena.rounds[i];
-    return new Battle(layer, this.decks.player[layer], this.decks.enemy[layer], this.seed + i * 101);
+    return new Battle(layer, this.decks.player[layer], this.decks.enemy[layer], this.seed + i * 101, this.arena.mods);
   }
 }

@@ -24,7 +24,7 @@ export const CARDS: Record<string, CardDef> = {
     color: 0x9ec5ff,
     description: 'Provoca: os inimigos perto dele são obrigados a atacá-lo.',
     flavor: 'Jurou proteger o sono. Só não jurou acordar cedo.',
-    troop: { count: 1, hp: 1300, damage: 90, speed: SPEED.media, range: 0.3, attackInterval: 1.2, radius: 0.5, flying: false, targetsAir: false, taunt: 2.6 },
+    troop: { count: 1, hp: 1100, damage: 85, speed: SPEED.media, range: 0.3, attackInterval: 1.2, radius: 0.5, flying: false, targetsAir: false, taunt: 2.0 },
   },
   fada: {
     id: 'fada',
@@ -55,9 +55,9 @@ export const CARDS: Record<string, CardDef> = {
     rarity: 'rara',
     cost: 4,
     color: 0xffc8a0,
-    description: 'Fabrica: construção que solta um Soldadinho de Chumbo a cada 4 s. Dura 24 s.',
+    description: 'Fabrica: construção que solta um Soldadinho de Chumbo a cada 3,4 s. Dura 24 s.',
     flavor: 'Dê corda e a bailarina chama reforços.',
-    troop: { count: 1, hp: 800, damage: 0, speed: 0, range: 0, attackInterval: 99, radius: 0.6, flying: false, targetsAir: false, lifetime: 24, spawn: { cardId: 'soldadinho', every: 4 } },
+    troop: { count: 1, hp: 800, damage: 0, speed: 0, range: 0, attackInterval: 99, radius: 0.6, flying: false, targetsAir: false, lifetime: 24, spawn: { cardId: 'soldadinho', every: 3.4 } },
   },
   aviao: {
     id: 'aviao',
@@ -92,7 +92,7 @@ export const CARDS: Record<string, CardDef> = {
     color: 0xb48cff,
     description: 'Empurra: um grito que machuca e joga os inimigos para trás.',
     flavor: 'Ninguém ouve. Todo mundo sente.',
-    spell: { damage: 180, radius: 2.5, knockback: 2 },
+    spell: { damage: 230, radius: 2.5, knockback: 2 },
   },
   monstro: {
     id: 'monstro',
@@ -126,7 +126,7 @@ export const CARDS: Record<string, CardDef> = {
     color: 0x5a3a8a,
     description: 'Rouba: cada golpe tira 1 de Sono do adversário.',
     flavor: 'Come sonhos. Prefere os bons.',
-    troop: { count: 1, hp: 520, damage: 70, speed: SPEED.rapida, range: 0.3, attackInterval: 1.4, radius: 0.45, flying: false, targetsAir: false, stealEnergy: 1 },
+    troop: { count: 1, hp: 450, damage: 65, speed: SPEED.rapida, range: 0.3, attackInterval: 1.5, radius: 0.45, flying: false, targetsAir: false, stealEnergy: 1 },
   },
   boneca: {
     id: 'boneca',
@@ -138,6 +138,130 @@ export const CARDS: Record<string, CardDef> = {
     description: 'Multiplica: quando quebra, vira três caquinhos que continuam lutando.',
     flavor: 'Os olhos dela seguem você pelo quarto.',
     troop: { count: 1, hp: 700, damage: 110, speed: SPEED.lenta, range: 0.3, attackInterval: 1.2, radius: 0.5, flying: false, targetsAir: false, deathSplit: { cardId: 'caquinho', count: 3 } },
+  },
+
+  // ---------------- novas: destravam nas arenas 3, 4 e 5 ----------------
+  ursinho: {
+    id: 'ursinho',
+    name: 'Ursinho de Pelúcia',
+    layer: 'sonho',
+    rarity: 'rara',
+    cost: 4,
+    color: 0xc89060,
+    description: 'Abraça: cada abraço deixa o inimigo 40% mais lento.',
+    flavor: 'Nunca soltou ninguém. Nem os monstros.',
+    troop: { count: 1, hp: 1700, damage: 105, speed: SPEED.lenta, range: 0.3, attackInterval: 1.3, radius: 0.6, flying: false, targetsAir: false, slowOnHit: { mul: 0.6, dur: 1.6 } },
+    unlock: 3,
+  },
+  estrela: {
+    id: 'estrela',
+    name: 'Estrela Cadente',
+    layer: 'sonho',
+    rarity: 'comum',
+    cost: 2,
+    color: 0xfff0a0,
+    description: 'Pontaria: um golpe rápido e certeiro num ponto pequeno.',
+    flavor: 'Caiu do céu direto no problema.',
+    spell: { damage: 260, radius: 1.5 },
+    unlock: 3,
+  },
+  pipa: {
+    id: 'pipa',
+    name: 'Pipa Encantada',
+    layer: 'sonho',
+    rarity: 'rara',
+    cost: 3,
+    color: 0xff8fb6,
+    description: 'Voa e atira em tudo, até em quem voa.',
+    flavor: 'A linha some no céu. A pipa, nunca.',
+    troop: { count: 1, hp: 380, damage: 80, speed: SPEED.rapida, range: 4, attackInterval: 1.0, radius: 0.4, flying: true, targetsAir: true },
+    unlock: 4,
+  },
+  rena: {
+    id: 'rena',
+    name: 'Rena Saltitante',
+    layer: 'sonho',
+    rarity: 'epica',
+    cost: 4,
+    color: 0xc0784a,
+    description: 'Natal: chega correndo e acerta todos em volta.',
+    flavor: 'Fugiu do trenó para brincar nos sonhos.',
+    troop: { count: 1, hp: 880, damage: 130, speed: SPEED.rapida, range: 0.3, attackInterval: 1.2, radius: 0.5, flying: false, targetsAir: false, splashRadius: 1.0 },
+    event: 'natal',
+  },
+  bonecoNeve: {
+    id: 'bonecoNeve',
+    name: 'Boneco de Neve',
+    layer: 'sonho',
+    rarity: 'rara',
+    cost: 3,
+    color: 0xeaf4ff,
+    description: 'Natal: construção que joga bolas de neve e congela. Dura 28 s.',
+    flavor: 'Derrete por dentro quando alguém sorri.',
+    troop: { count: 1, hp: 950, damage: 55, speed: 0, range: 5, attackInterval: 1.1, radius: 0.6, flying: false, targetsAir: true, lifetime: 28, slowOnHit: { mul: 0.5, dur: 2 } },
+    event: 'natal',
+  },
+  morcego: {
+    id: 'morcego',
+    name: 'Morcegos',
+    layer: 'pesadelo',
+    rarity: 'comum',
+    cost: 2,
+    color: 0x5a3a7a,
+    description: 'Enxame voador: três morcegos rapidíssimos.',
+    flavor: 'Moram atrás da cortina. Saem quando a luz apaga.',
+    troop: { count: 3, hp: 115, damage: 45, speed: SPEED.muitoRapida, range: 0.3, attackInterval: 0.9, radius: 0.3, flying: true, targetsAir: true },
+    unlock: 3,
+  },
+  palhaco: {
+    id: 'palhaco',
+    name: 'Palhaço da Caixa',
+    layer: 'pesadelo',
+    rarity: 'rara',
+    cost: 3,
+    color: 0xe8403a,
+    description: 'Explode: pula em cima do inimigo e estoura em área.',
+    flavor: 'Gira a manivela. Ele sempre sai na pior hora.',
+    troop: { count: 1, hp: 420, damage: 400, speed: SPEED.rapida, range: 0.3, attackInterval: 1, radius: 0.45, flying: false, targetsAir: false, kamikaze: true, splashRadius: 1.4 },
+    unlock: 3,
+  },
+  fantasma: {
+    id: 'fantasma',
+    name: 'Fantasma do Corredor',
+    layer: 'pesadelo',
+    rarity: 'rara',
+    cost: 3,
+    color: 0xc8d8f0,
+    description: 'Invisível até atacar. E ainda voa.',
+    flavor: 'Você ouviu passos. Não tinha ninguém.',
+    troop: { count: 1, hp: 520, damage: 115, speed: SPEED.media, range: 0.3, attackInterval: 1.1, radius: 0.45, flying: true, targetsAir: true },
+    abilities: ['stealth'],
+    unlock: 4,
+  },
+  lobo: {
+    id: 'lobo',
+    name: 'Lobo do Tapete',
+    layer: 'pesadelo',
+    rarity: 'epica',
+    cost: 4,
+    color: 0x6a6a8a,
+    description: 'Caça: cada abate devolve 1 de Sono.',
+    flavor: 'Dorme no tapete. Acorda com fome.',
+    troop: { count: 1, hp: 1050, damage: 150, speed: SPEED.rapida, range: 0.3, attackInterval: 1.1, radius: 0.55, flying: false, targetsAir: false },
+    abilities: ['energyOnKill'],
+    unlock: 5,
+  },
+  presente: {
+    id: 'presente',
+    name: 'Presente Assombrado',
+    layer: 'pesadelo',
+    rarity: 'epica',
+    cost: 4,
+    color: 0x3a8a5a,
+    description: 'Natal: construção que solta um morcego a cada 5 s. Dura 24 s.',
+    flavor: 'Não abra antes da meia-noite.',
+    troop: { count: 1, hp: 800, damage: 0, speed: 0, range: 0, attackInterval: 99, radius: 0.6, flying: false, targetsAir: false, lifetime: 24, spawn: { cardId: 'morceguinho', every: 5 } },
+    event: 'natal',
   },
 
   // ---------------- Lúcidas ----------------
@@ -181,7 +305,7 @@ export const CARDS: Record<string, CardDef> = {
     color: 0xf0d58a,
     description: 'Lúcida: um punhado de areia mágica.',
     flavor: 'Um grão em cada olho e pronto.',
-    spell: { damage: 130, radius: 2.5 },
+    spell: { damage: 155, radius: 2.5 },
     layerMods: {
       sonho: { text: 'Sonho: inimigos 50% mais lentos por 3 s.', spell: { slow: { mul: 0.5, dur: 3 } } },
       pesadelo: { text: 'Pesadelo: adormece os inimigos por 2 s.', spell: { sleep: 2 } },
@@ -190,6 +314,20 @@ export const CARDS: Record<string, CardDef> = {
 };
 
 export const ALL_CARDS: CardDef[] = Object.values(CARDS);
+
+/** evento ativo (Natal em dezembro e na primeira semana de janeiro) */
+export function eventActive(ev: 'natal'): boolean {
+  const d = new Date();
+  return ev === 'natal' && (d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 7));
+}
+
+/** a carta já está disponível para quem tem esses troféus? */
+export function cardUnlocked(c: CardDef, trophies: number, arenas: { id: number; trophies: number }[]): boolean {
+  if (c.event) return true; // cartas de evento ficam para sempre depois de ganhas; durante o evento, liberadas
+  if (!c.unlock) return true;
+  const a = arenas.find((x) => x.id === c.unlock);
+  return !a || trophies >= a.trophies;
+}
 
 /** fichas: tropas que nascem de outras cartas (não entram em deck nem coleção) */
 export const TOKENS: Record<string, CardDef> = {
@@ -202,6 +340,16 @@ export const TOKENS: Record<string, CardDef> = {
     color: 0x8ab0d8,
     description: 'Saiu da Caixa de Música.',
     troop: { count: 1, hp: 260, damage: 60, speed: SPEED.media, range: 0.3, attackInterval: 1.1, radius: 0.35, flying: false, targetsAir: false },
+  },
+  morceguinho: {
+    id: 'morceguinho',
+    name: 'Morceguinho',
+    layer: 'pesadelo',
+    rarity: 'comum',
+    cost: 0,
+    color: 0x5a3a7a,
+    description: 'Saiu do Presente Assombrado.',
+    troop: { count: 1, hp: 130, damage: 45, speed: SPEED.muitoRapida, range: 0.3, attackInterval: 0.9, radius: 0.3, flying: true, targetsAir: true },
   },
   reiPesadelo: {
     id: 'reiPesadelo',

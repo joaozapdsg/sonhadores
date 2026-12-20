@@ -224,6 +224,20 @@ const VOICES: Record<string, () => void> = {
   gato: () => tone(600, 0.35, { type: 'sine', vol: 0.1, slide: 900, vibrato: 15 }),
   sonambulo: () => tone(260, 0.8, { type: 'sine', vol: 0.1, slide: 140 }),
   areia: () => noise(0.7, { freq: 6000, vol: 0.08, q: 0.6, sweepTo: 2000 }),
+  ursinho: () => tone(180, 0.45, { type: 'sine', vol: 0.12, slide: 150, vibrato: 6 }),
+  estrela: () => [0, 7, 14].forEach((s, i) => tone(N(31 + s), 0.25, { type: 'sine', vol: 0.07, at: i * 0.05 })),
+  pipa: () => noise(0.45, { freq: 1200, vol: 0.09, sweepTo: 2600, q: 1.5 }),
+  rena: () => [0, 0.09, 0.18, 0.27].forEach((at, i) => tone(N(36 + (i % 2) * 4), 0.18, { type: 'triangle', vol: 0.05, at })),
+  bonecoNeve: () => noise(0.25, { freq: 3500, vol: 0.12, q: 0.8, sweepTo: 1500 }),
+  morcego: () => tone(2600, 0.08, { type: 'square', vol: 0.03, slide: 3400 }),
+  morceguinho: () => tone(2800, 0.06, { type: 'square', vol: 0.025, slide: 3600 }),
+  palhaco: () => {
+    tone(200, 0.35, { type: 'square', vol: 0.06, slide: 700, vibrato: 30 });
+    tone(330, 0.2, { type: 'sawtooth', vol: 0.05, at: 0.3 });
+  },
+  fantasma: () => tone(420, 0.9, { type: 'sine', vol: 0.09, vibrato: 18, slide: 300 }),
+  lobo: () => tone(300, 1.0, { type: 'sawtooth', vol: 0.05, slide: 620, vibrato: 10, attack: 0.3 }),
+  presente: () => [0, 1, 0].forEach((s, i) => tone(N(30 + s), 0.3, { type: 'triangle', vol: 0.05, at: i * 0.15, detune: -40 })),
 };
 
 const lastAt = new Map<string, number>();

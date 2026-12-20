@@ -1,5 +1,5 @@
 import { ARENAS } from '../data/arenas';
-import { ALL_CARDS, CARDS } from '../data/cards';
+import { ALL_CARDS, CARDS, cardUnlocked } from '../data/cards';
 import {
   BOM_DIA,
   DUST_PACKS,
@@ -25,7 +25,7 @@ import {
   type Reward,
 } from '../game/economy';
 import { loadSave, resetSave, today, writeSave, type PillowKind, type SaveData } from '../game/save';
-import { checkIcon, dustIcon, gemIcon, pillowIcon, starIcon, tabIcon, trophyIcon } from '../pixel/icons';
+import { lockIcon, checkIcon, dustIcon, gemIcon, pillowIcon, starIcon, tabIcon, trophyIcon } from '../pixel/icons';
 import { guardianPortrait } from '../pixel/guardian';
 import { unitFrame } from '../pixel/units';
 import type { PlaceId } from '../pixel/island';
@@ -190,7 +190,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
   }
 
   /** abre um travesseiro: chacoalha, estoura e revela o que veio dentro */
-  function openPillow(kind: PillowKind, reward: Reward = rollPillow(kind)): void {
+  function openPillow(kind: PillowKind, reward: Reward = rollPillow(kind, s.trophies)): void {
     const wasShiny = new Set(Object.keys(s.cards).filter((id) => s.cards[id].shiny));
     applyReward(s, reward);
     save();
@@ -273,6 +273,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
   let bedRefresh: (() => void) | null = null;
   let lastIslandKey = '';
 
+  const unlocked = (c: (typeof ALL_CARDS)[number]) => cardUnlocked(c, s.trophies, ARENAS);
   const missionsReady = () => todaysMissions().some((m) => s.daily[m.stat] >= m.goal && !s.daily.claimed.includes(m.id));
 
   function islandState() {
@@ -605,7 +606,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     const avg = deck.reduce((a, id) => a + CARDS[id].cost, 0) / deck.length;
     const problem = deckProblem(s);
 
-    const pool = ALL_CARDS.filter((c) => c.layer === deckLayer || c.layer === 'lucida').map((c) => {
+    const pool = ALL_CARDS.filter((c) => (c.layer === deckLayer || c.layer === 'lucida') && unlocked(c)).map((c) => {
       const inThis = deck.includes(c.id);
       const inOther = s.decks[other].includes(c.id);
       const el = h('button', `pool-card ${inThis ? 'in' : ''} ${picking === c.id ? 'picked' : ''}`, [
@@ -648,8 +649,14 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
         const can = cost && p.copies >= cost.copies && s.dust >= cost.dust;
         const bar = h('div', `copies ${can ? 'can' : ''}`, [h('i', 'copies-fill'), h('span', '', cost ? `${p.copies}/${cost.copies}` : 'MÁX')]);
         (bar.querySelector('.copies-fill') as HTMLElement).style.width = `${pct * 100}%`;
-        const el = h('button', 'col-item', [pixelCard(c, { number: i + 1, total: ALL_CARDS.length, level: p.level, shiny: !!p.shiny }), levelBadge(c.id), bar]);
-        el.addEventListener('click', () => cardViewer(i));
+        const lockedTo = !unlocked(c) ? ARENAS.find((a) => a.id === c.unlock) : undefined;
+        const el = h('button', `col-item ${lockedTo ? 'locked' : ''}`, [
+          pixelCard(c, { number: i + 1, total: ALL_CARDS.length, level: p.level, shiny: !!p.shiny }),
+          lockedTo ? h('div', 'col-lock', [img(lockIcon()), h('b', '', `Arena ${lockedTo.id}`)]) : levelBadge(c.id),
+          lockedTo ? h('div', 'copies') : bar,
+        ]);
+        if (c.event) el.appendChild(h('span', 'col-event', 'Natal'));
+        el.addEventListener('click', () => (lockedTo ? toast(`Libera na arena ${lockedTo.id}: ${lockedTo.name}`) : cardViewer(i)));
         return el;
       }),
     );
@@ -891,7 +898,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     const grid = h(
       'div',
       'exp-pick',
-      ALL_CARDS.filter((c) => !busy.has(c.id)).map((c) => {
+      ALL_CARDS.filter((c) => !busy.has(c.id) && unlocked(c)).map((c) => {
         const b = h('button', 'exp-card', [pixelMini(c, s.cards[c.id].level, !!s.cards[c.id].shiny)]);
         b.addEventListener('click', () => {
           chosen = c.id;

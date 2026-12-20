@@ -1,6 +1,7 @@
 // Economia e progressão (GDD seção 6): XP, travesseiros, Gemas, Poeira, missões,
 // prêmio diário, loja e melhoria de cartas.
-import { ALL_CARDS, CARDS } from '../data/cards';
+import { ALL_CARDS, CARDS, cardUnlocked, eventActive } from '../data/cards';
+import { ARENAS } from '../data/arenas';
 import type { Decks } from '../sim/match';
 import type { CardDef, Rarity } from '../sim/types';
 import { NO_LOSS_UNTIL_ARENA, TROPHY_LOSS, TROPHY_WIN, today, type PillowKind, type SaveData } from './save';
@@ -42,9 +43,14 @@ export interface Reward {
 
 const rnd = (a: number, b: number) => Math.round(a + Math.random() * (b - a));
 
-export function rollPillow(kind: PillowKind): Reward {
+/** cartas que podem cair para quem tem estes troféus (as de evento só durante o evento) */
+export function dropPool(trophies: number): CardDef[] {
+  return ALL_CARDS.filter((c) => (c.event ? eventActive(c.event) : cardUnlocked(c, trophies, ARENAS)));
+}
+
+export function rollPillow(kind: PillowKind, trophies = 0): Reward {
   const def = PILLOWS[kind];
-  const pool = ALL_CARDS;
+  const pool = dropPool(trophies);
   const byRarity = (r: Rarity) => pool.filter((c) => c.rarity === r);
   const picks = new Map<string, number>();
   let left = def.copies;
@@ -156,7 +162,7 @@ export function todaysOffers(): Offer[] {
   const d = today();
   let h = 7;
   for (const ch of d) h = (h * 33 + ch.charCodeAt(0)) >>> 0;
-  const cards = [...ALL_CARDS];
+  const cards = ALL_CARDS.filter((c) => !c.unlock && (!c.event || eventActive(c.event)));
   const out: Offer[] = [];
   for (let i = 0; i < 3; i++) {
     h = (h * 1103515245 + 12345) >>> 0;
@@ -215,10 +221,18 @@ export function playerDecks(s: SaveData): Decks {
 }
 
 /** o bot acompanha o jogador: nível médio das cartas ajustado pelos troféus */
-export function botDecks(s: SaveData, base: Decks): Decks {
+export function botDecks(s: SaveData, base: Decks, arenaId = 1): Decks {
   const lvl = 1 + Math.floor(s.trophies / 300);
+  // nas arenas novas o bot também usa as cartas novas (troca 2 de cada deck)
+  const fresh = ALL_CARDS.filter((c) => (c.unlock && c.unlock <= arenaId) || (c.event && eventActive(c.event)));
+  const mix = (cards: CardDef[], layer: 'sonho' | 'pesadelo') => {
+    const extra = fresh.filter((c) => c.layer === layer).sort(() => Math.random() - 0.5).slice(0, 2);
+    const keep = cards.filter((c) => c.layer === 'lucida' || !extra.length).slice(0, 6 - extra.length);
+    const filler = cards.filter((c) => !keep.includes(c));
+    return [...keep, ...extra, ...filler].slice(0, 6);
+  };
   const mk = (cards: CardDef[]) => cards.map((c) => leveled(c, Math.min(MAX_LEVEL, lvl)));
-  return { sonho: mk(base.sonho), pesadelo: mk(base.pesadelo) };
+  return arenaId >= 3 || fresh.length ? { sonho: mk(mix(base.sonho, 'sonho')), pesadelo: mk(mix(base.pesadelo, 'pesadelo')) } : { sonho: mk(base.sonho), pesadelo: mk(base.pesadelo) };
 }
 
 /** valida os decks: 6 cartas cada, camada certa, Lúcida em um deck só */

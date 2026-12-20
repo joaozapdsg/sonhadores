@@ -536,6 +536,201 @@ const DESIGNS: Record<string, Design> = {
     },
   },
 
+  // Ursinho de Pelúcia: costuras, focinho claro e gravata-borboleta do time
+  ursinho: {
+    w: 22,
+    h: 24,
+    draw: (p, s, T) => {
+      const y = walkBob(s) + breathe(s);
+      const [a, b] = stride(s);
+      const F = 0xb07a4a;
+      for (const [x, d] of [[7, a], [13, b]]) orb(p, x + d / 2, 21.5, 3, 2.2, darker(F, 0.1));
+      orb(p, 10.5, 15 + y, 7, 6.5, F);
+      orb(p, 10.5, 16 + y, 4, 3.5, 0xe8c090, false);
+      const hug = s.kind === 'attack' ? [0, 4, 2][s.f] : 0;
+      orb(p, 3 - hug / 2, 14 + y, 2.4, 3.2, F);
+      orb(p, 18 + hug, 14 + y, 2.4, 3.2, F);
+      orb(p, 10.5, 7 + y, 5.5, 5, F);
+      orb(p, 6, 2.5 + y, 2.2, 2.2, F);
+      orb(p, 15, 2.5 + y, 2.2, 2.2, F);
+      p.set(6, 2 + y, 0xe8c090).set(15, 2 + y, 0xe8c090);
+      orb(p, 10.5, 9 + y, 2.6, 2, 0xe8c090, false);
+      p.rect(10, 8 + y, 2, 1, INK);
+      p.set(8, 6 + y, INK).set(13, 6 + y, INK).set(8, 5 + y, 0x4a3a6a).set(13, 5 + y, 0x4a3a6a);
+      p.rect(8, 12 + y, 2, 2, T.m).rect(12, 12 + y, 2, 2, T.m).rect(10, 12 + y, 2, 2, T.d);
+      for (const yy of [15, 17, 19]) p.set(10, yy + y, darker(F, 0.3));
+    },
+  },
+
+  // Pipa Encantada: losango com carinha e rabiola com laços do time
+  pipa: {
+    w: 20,
+    h: 24,
+    draw: (p, s, T) => {
+      const tilt = s.f % 2;
+      p.poly([[10, 0 + tilt], [19, 8], [10, 17 - tilt], [1, 8]], 0xff8fb6);
+      p.poly([[10, 0 + tilt], [19, 8], [10, 8]], 0xffe27a);
+      p.poly([[10, 17 - tilt], [1, 8], [10, 8]], 0x8ac8ff);
+      p.line(10, 0 + tilt, 10, 17 - tilt, 0x8a5a3c).line(1, 8, 19, 8, 0x8a5a3c);
+      p.set(7, 6, INK).set(13, 6, INK).set(9, 10, 0xc8304a).set(10, 11, 0xc8304a).set(11, 10, 0xc8304a);
+      for (let i = 0; i < 4; i++) {
+        const x = 10 + Math.round(Math.sin((i + s.f) * 1.2) * 2);
+        p.set(x, 18 + i * 2, 0xe8e0d0);
+        if (i % 2) p.rect(x - 1, 18 + i * 2, 3, 1, T.m);
+      }
+      if (s.kind === 'attack' && s.f === 1) p.star(18, 2, 2, 0xffe27a);
+    },
+  },
+
+  // Rena Saltitante: chifres, nariz vermelho e cachecol do time
+  rena: {
+    w: 24,
+    h: 22,
+    draw: (p, s, T) => {
+      const y = s.kind === 'walk' ? [0, -2, 0, -1][s.f] : breathe(s);
+      const lean = s.kind === 'attack' ? [-1, 3, 1][s.f] : 0;
+      const [a, b] = stride(s);
+      const F = 0xa86a40;
+      for (const [x, d] of [[5, a], [8, b], [13, a], [16, b]]) p.rect(x + d / 2, 15, 2, 6, darker(F, 0.2)).set(x + d / 2, 20, 0x3a2418);
+      orb(p, 11, 12 + y, 8, 5, F);
+      orb(p, 10, 14 + y, 5, 2.5, 0xe8c8a0, false);
+      p.set(2, 10 + y, 0xf4e6d0).set(3, 9 + y, 0xf4e6d0);
+      const hx = 19 + lean;
+      orb(p, hx, 7 + y, 3.6, 3.4, F);
+      orb(p, hx + 2.5, 8.5 + y, 1.6, 1.4, 0xff3a3a, false);
+      p.set(hx + 2, 8 + y, 0xffb0b0);
+      p.set(hx, 6 + y, INK);
+      for (const dx of [-2, 1]) {
+        p.line(hx + dx, 4 + y, hx + dx - 1, 0 + y, 0xe8d8b0).line(hx + dx - 1, 1 + y, hx + dx - 3, 0 + y, 0xe8d8b0).line(hx + dx, 2 + y, hx + dx + 2, 0 + y, 0xe8d8b0);
+      }
+      p.rect(hx - 4, 10 + y, 5, 2, T.m).rect(hx - 4, 12 + y, 2, 3, T.d);
+      if (s.kind === 'attack' && s.f === 1) for (const dx of [-3, 4]) p.star(hx + dx, 16, 1, 0xffffff);
+    },
+  },
+
+  // Boneco de Neve: cartola, nariz de cenoura e cachecol do time (construção)
+  bonecoNeve: {
+    w: 18,
+    h: 26,
+    draw: (p, s, T) => {
+      const throwing = s.kind === 'attack' && s.f === 1;
+      orb(p, 9, 20, 7, 5.5, 0xf4f8ff);
+      orb(p, 9, 11, 5, 4.5, 0xf4f8ff);
+      orb(p, 9, 4.5, 3.8, 3.4, 0xf4f8ff);
+      p.set(7, 4, INK).set(11, 4, INK);
+      p.poly([[9, 5], [14, 6], [9, 7]], 0xff8a3a);
+      for (const yy of [10, 13, 18]) p.set(9, yy, 0x2a2438);
+      p.rect(4, 7, 10, 2, T.m).rect(11, 9, 2, 4, T.d);
+      p.rect(5, 0, 8, 1, INK).rect(6, -4, 6, 4, 0x2a2438).rect(6, -1, 6, 1, 0xc8304a);
+      p.line(3, 11, 0, throwing ? 6 : 9, 0x8a5a3c).line(15, 11, 18, throwing ? 5 : 9, 0x8a5a3c);
+      if (throwing) orb(p, 19, 3, 1.6, 1.6, 0xffffff, false);
+    },
+  },
+
+  // Morcegos: asinhas batendo, olhos vermelhos
+  morcego: {
+    w: 16,
+    h: 10,
+    draw: (p, s, T) => {
+      const up = s.f % 2 === 0;
+      const B = 0x4a2a6a;
+      p.poly([[7, 4], [0, up ? 0 : 6], [2, up ? 5 : 8], [5, 6]], darker(B, 0.1));
+      p.poly([[9, 4], [16, up ? 0 : 6], [14, up ? 5 : 8], [11, 6]], darker(B, 0.1));
+      orb(p, 8, 5, 3, 3, B);
+      p.set(7, 1, B).set(9, 1, B);
+      p.set(7, 4, 0xff3a4a).set(9, 4, 0xff3a4a).set(8, 7, W);
+      p.set(8, 8, T.m);
+    },
+  },
+  morceguinho: {
+    w: 16,
+    h: 10,
+    draw: (p, s, T) => DESIGNS.morcego.draw(p, s, T),
+  },
+
+  // Palhaço da Caixa: pula dentro da caixa com mola, cabelo do time
+  palhaco: {
+    w: 18,
+    h: 24,
+    draw: (p, s, T) => {
+      const y = s.kind === 'walk' ? [0, -3, 0, -1][s.f] : 0;
+      for (let yy = 16; yy < 24; yy++) for (let x = 3; x < 15; x++) p.set(x, yy, Math.floor(x / 3) % 2 ? 0xe8403a : 0xffe27a);
+      p.rect(3, 16, 12, 1, 0xfff6c2);
+      p.rect(15, 19, 2, 1, 0xb8b0c8).rect(16, 17, 1, 3, 0xb8b0c8);
+      const spring = s.kind === 'attack' && s.f >= 1 ? 4 : 0;
+      for (let k = 0; k < 4 + spring / 2; k++) p.rect(7 + (k % 2), 14 - k * 1.2 + y, 4, 1, 0xb8b0c8);
+      const hy = 7 + y - spring;
+      orb(p, 9, hy, 4.5, 4.2, 0xf8ece8);
+      orb(p, 4, hy - 2, 2.4, 2.2, T.m);
+      orb(p, 14, hy - 2, 2.4, 2.2, T.m);
+      p.poly([[6, hy - 4], [12, hy - 4], [9, hy - 10]], 0x6a4ac8);
+      p.set(9, hy - 10, 0xffe27a);
+      p.set(7, hy - 1, INK).set(11, hy - 1, INK);
+      orb(p, 9, hy + 1, 1.3, 1.2, 0xff3a3a, false);
+      p.rect(7, hy + 3, 5, 1, 0xc8304a);
+    },
+  },
+
+  // Fantasma do Corredor: lençol flutuando, olhos ocos
+  fantasma: {
+    w: 16,
+    h: 20,
+    draw: (p, s, T) => {
+      const y = s.f % 2;
+      orb(p, 8, 7 + y, 6.5, 6.5, 0xf0f4ff);
+      p.rect(2, 7 + y, 13, 7, 0xf0f4ff);
+      p.rect(2, 7 + y, 2, 7, 0xd8e0f4);
+      for (let x = 2; x < 15; x++) p.set(x, 14 + y + ((x + s.f) % 3 === 0 ? 1 : 0), x % 3 === 0 ? 0xd8e0f4 : 0xf0f4ff);
+      const boo = s.kind === 'attack' && s.f === 1;
+      p.rect(5, 6 + y, 2, boo ? 3 : 2, INK).rect(10, 6 + y, 2, boo ? 3 : 2, INK);
+      if (boo) p.rect(7, 10 + y, 3, 3, INK);
+      else p.rect(7, 10 + y, 3, 1, 0x8a8aa8);
+      p.set(3, 9 + y, 0xffb0c0).set(13, 9 + y, 0xffb0c0);
+      p.rect(6, 13 + y, 5, 1, T.m);
+    },
+  },
+
+  // Lobo do Tapete: orelhas pontudas, olhos amarelos, presas e coleira do time
+  lobo: {
+    w: 26,
+    h: 18,
+    draw: (p, s, T) => {
+      const y = walkBob(s);
+      const lean = s.kind === 'attack' ? [-1, 3, 1][s.f] : 0;
+      const [a, b] = stride(s);
+      const G = 0x6a6a8a;
+      p.line(3, 9 + y, 0, 5 + y + (s.f % 2), G).line(3, 10 + y, 1, 6 + y + (s.f % 2), lighter(G, 0.15));
+      for (const [x, d] of [[6, a], [9, b], [15, a], [18, b]]) p.rect(x + d / 2, 13, 2, 4, darker(G, 0.2)).set(x + d / 2, 16, 0x2a2438);
+      orb(p, 12, 10 + y, 8.5, 4.6, G);
+      orb(p, 11, 12 + y, 5, 2, 0xb8b8d0, false);
+      const hx = 20 + lean;
+      orb(p, hx, 7 + y, 4, 3.6, G);
+      p.poly([[hx + 2, 7 + y], [hx + 7, 8 + y], [hx + 2, 10 + y]], lighter(G, 0.1));
+      p.set(hx + 7, 8 + y, INK);
+      p.poly([[hx - 3, 5 + y], [hx - 2, 0 + y], [hx, 4 + y]], G).poly([[hx, 4 + y], [hx + 1, 0 + y], [hx + 3, 5 + y]], G);
+      p.set(hx + 1, 6 + y, 0xffd23a);
+      p.set(hx + 4, 10 + y, W).set(hx + 6, 10 + y, W);
+      p.rect(hx - 3, 10 + y, 4, 1, T.m);
+      if (s.kind === 'attack' && s.f === 1) slash(p, hx + 5, 9 + y, 5, -1.2, 1.2);
+    },
+  },
+
+  // Presente Assombrado: caixa verde com laço do time e olhos espiando pela tampa
+  presente: {
+    w: 18,
+    h: 18,
+    draw: (p, s, T) => {
+      const peek = s.f % 2;
+      slab(p, 2, 7, 14, 10, 0x2a7a4a);
+      p.rect(8, 7, 2, 10, T.m);
+      p.rect(1, 4 - peek, 16, 3, 0x3a9a5a);
+      p.rect(8, 4 - peek, 2, 3, T.m);
+      p.rect(2, 7, 14, 1, 0x0e2a18);
+      if (peek) p.set(5, 6, 0xffd23a).set(12, 6, 0xffd23a);
+      p.poly([[9, 4 - peek], [5, 0 - peek], [6, 4 - peek]], T.l).poly([[9, 4 - peek], [13, 0 - peek], [12, 4 - peek]], T.l);
+    },
+  },
+
   // Rei Pesadelo (Chefão): bola de sombra gigante, coroa torta, capa e bocão
   reiPesadelo: {
     w: 40,

@@ -26,7 +26,7 @@ import {
   DARK_WARN,
 } from './constants';
 import { TOKENS } from '../data/cards';
-import type { Ability, CardDef, Effect, Lamp, Layer, Side, SpellStats, TroopStats, Unit, Winner, Zone } from './types';
+import type { Ability, ArenaMods, CardDef, Effect, Lamp, Layer, Side, SpellStats, TroopStats, Unit, Winner, Zone } from './types';
 
 export interface SideState {
   energy: number;
@@ -92,6 +92,7 @@ export class Battle {
     playerDeck: CardDef[],
     enemyDeck: CardDef[],
     seed = Date.now(),
+    readonly mods: ArenaMods = {},
   ) {
     this.rng = mulberry32(seed);
     this.sides = { player: this.makeSide(playerDeck), enemy: this.makeSide(enemyDeck) };
@@ -111,7 +112,7 @@ export class Battle {
     if (this.layer !== 'pesadelo') return 'none';
     const k = this.time - (DARK_FIRST - DARK_WARN);
     if (k < 0) return 'none';
-    const c = k % DARK_EVERY;
+    const c = k % (this.mods.darkEvery ?? DARK_EVERY);
     return c < DARK_WARN ? 'warn' : c < DARK_WARN + DARK_LEN ? 'dark' : 'none';
   }
 
@@ -174,7 +175,7 @@ export class Battle {
     if (this.ended) return;
     this.time += dt;
 
-    const regen = ENERGY_REGEN * (this.doubleEnergy ? 2 : 1) * dt;
+    const regen = ENERGY_REGEN * (this.mods.energyMul ?? 1) * (this.doubleEnergy ? 2 : 1) * dt;
     for (const s of Object.values(this.sides)) s.energy = Math.min(ENERGY_MAX, s.energy + regen);
 
     this.updateSpells(dt);

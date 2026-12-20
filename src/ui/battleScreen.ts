@@ -1,6 +1,6 @@
 import { getArena } from '../data/arenas';
 import { BattleCanvas, type DragPreview } from '../pixel/battleCanvas';
-import { NH, NW, renderWing } from '../pixel/scenery';
+import { NH, NW, renderWing, themed } from '../pixel/scenery';
 import { Bot, DIFFICULTIES } from '../sim/bot';
 import { HAND_SIZE, KO_BONUS, LAMP_HP } from '../sim/constants';
 import { Match, type Decks, type RoundResult } from '../sim/match';
@@ -99,7 +99,7 @@ export function startBattle(
         cv.style.display = 'none';
         continue;
       }
-      const img = renderWing(battle.layer, sd, nw);
+      const img = themed(renderWing(battle.layer, sd, nw), battle.mods.theme);
       cv.width = img.width;
       cv.height = img.height;
       cv.getContext('2d')!.drawImage(img, 0, 0);
@@ -514,7 +514,7 @@ export function startBattle(
       }, 2600);
     }
     banner.className = 'b-banner show rot';
-    banner.replaceChildren(h('b', '', 'O sonho está apodrecendo...'), h('small', '', `Rodada ${match.round + 1} · ${LAYER_NAME[battle.layer]}`));
+    banner.replaceChildren(h('b', '', battle.layer === 'pesadelo' ? 'O sonho está apodrecendo...' : 'Você está acordando...'), h('small', '', `Rodada ${match.round + 1} · ${LAYER_NAME[battle.layer]}`));
   }
 
   // atalho de desenvolvimento: ?debug expõe a rodada no console (window.__battle)
@@ -577,7 +577,10 @@ export function startBattle(
         playMusic('pesadelo');
         sfx('heartbeat');
         showBanner('PESADELO', 'No escuro, as Lamparinas não atiram', 'pesadelo glitch', 2200);
-      } else showBanner(`Rodada ${match.round + 1} · ${LAYER_NAME[battle.layer]}`, '', battle.layer, 1700);
+      } else {
+        playMusic('sonho');
+        showBanner(`Rodada ${match.round + 1} · ${LAYER_NAME[battle.layer]}`, 'Você acordou no Sonho', battle.layer, 1700);
+      }
     }
 
     if (phase === 'play') audioTick();

@@ -15,6 +15,30 @@ export const ARENAS: ArenaDef[] = [
     rounds: ['sonho', 'pesadelo'],
     trophies: 100,
   },
+  {
+    id: 3,
+    name: 'Sótão Esquecido',
+    rule: 'No Pesadelo, as luzes apagam com mais frequência.',
+    rounds: ['sonho', 'pesadelo'],
+    trophies: 250,
+    mods: { darkEvery: 14, theme: 'sotao' },
+  },
+  {
+    id: 4,
+    name: 'Biblioteca Infinita',
+    rule: 'Ao contrário: começa no Pesadelo e acorda no Sonho.',
+    rounds: ['pesadelo', 'sonho'],
+    trophies: 500,
+    mods: { theme: 'biblioteca' },
+  },
+  {
+    id: 5,
+    name: 'Castelo das Nuvens',
+    rule: 'Sono acelerado: a energia enche 25% mais rápido.',
+    rounds: ['sonho', 'pesadelo'],
+    trophies: 900,
+    mods: { energyMul: 1.25, theme: 'castelo' },
+  },
 ];
 
 /** o covil do Chefão (fora da trilha de arenas) */

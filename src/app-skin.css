@@ -876,3 +876,29 @@
 /* nível no canto esquerdo (a pedra de custo agora fica à direita) */
 .col-item .lv, .deck-slot .lv, .pool-card .lv { left: -8px; right: auto; }
 .upg-bar .fill { display: block !important; position: absolute; inset: 0 auto 0 0; background: linear-gradient(180deg, #a0ffc8 0 33%, #38b870 33%); }
+
+/* =================================================================
+   BANDEJA ÚNICA: pasto dos carneirinhos + cartas no mesmo móvel de madeira
+   ================================================================= */
+.b-hand {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 8px 8px max(10px, env(safe-area-inset-bottom)) !important;
+  background: var(--t-wood) 0 0 / 144px 48px !important; border-top: 3px solid var(--ink) !important;
+  box-shadow: inset 0 3px 0 #8a5a3c, inset 0 6px 0 #3a2218, 0 -6px 0 rgba(8, 5, 20, 0.45) !important;
+}
+.b-hand-row::before { display: none !important; }
+.b-sheep { position: relative; width: 100% !important; max-width: 560px; padding: 0 !important; }
+.b-sheep .sheep-canvas {
+  border: 3px solid var(--ink) !important; box-shadow: inset 0 3px 0 rgba(0, 0, 0, 0.35), 0 3px 0 #3a2218 !important;
+  border-radius: 0 !important; outline: 3px solid #5a3a2c; outline-offset: -6px;
+}
+.b-sheep-num { left: 6px !important; box-shadow: 0 3px 0 rgba(8, 5, 20, 0.5); }
+.b-hand-row { padding: 0 2px !important; }
+.b-pile small { color: #f4e6c8 !important; text-shadow: 0 2px 0 var(--ink); }
+
+/* cartas travadas por arena e cartas de evento */
+.col-item.locked .pcard { filter: grayscale(0.9) brightness(0.5); }
+.col-lock { position: absolute; left: 50%; top: 38%; translate: -50% 0; z-index: 3; display: flex; align-items: center; gap: 5px; padding: 3px 10px 5px; white-space: nowrap; border: 3px solid transparent; border-image: var(--f-well) 6 fill / 18px stretch; }
+.col-lock img { width: 14px; height: 16px; }
+.col-lock b { font-size: 16px; text-shadow: 0 2px 0 var(--ink); }
+.col-event { position: absolute; right: -6px; top: 18px; z-index: 3; padding: 0 6px 2px; font-size: 13px; color: #fff; background: #d84a5a; border: 2px solid var(--ink); rotate: 8deg; box-shadow: inset 0 2px 0 #ff9aa8; }

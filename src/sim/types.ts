@@ -81,6 +81,10 @@ export interface CardDef {
   level?: number;
   /** versão Brilhante (só visual) */
   shiny?: boolean;
+  /** só aparece a partir desta arena */
+  unlock?: number;
+  /** carta de evento (liberada durante o evento) */
+  event?: 'natal';
 }
 
 export interface ArenaDef {
@@ -90,6 +94,17 @@ export interface ArenaDef {
   /** rodadas da partida, em ordem */
   rounds: Layer[];
   trophies: number;
+  /** regras próprias da arena */
+  mods?: ArenaMods;
+}
+
+export interface ArenaMods {
+  /** energia enche mais rápido */
+  energyMul?: number;
+  /** intervalo da Escuridão no Pesadelo (padrão 22 s) */
+  darkEvery?: number;
+  /** tema visual do cenário */
+  theme?: 'sotao' | 'biblioteca' | 'castelo';
 }
 
 export interface Unit {

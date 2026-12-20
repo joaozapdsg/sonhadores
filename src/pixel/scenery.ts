@@ -663,3 +663,39 @@ export function renderWing(layer: Layer, side: 'left' | 'right', w: number): HTM
   }
   return p.toCanvas();
 }
+
+// ------------------------------------------------------------------
+// tema da arena: tinge o cenário inteiro (Sótão, Biblioteca, Castelo)
+// ------------------------------------------------------------------
+
+const THEME_TINT: Record<string, { c: number; k: number; light: number }> = {
+  sotao: { c: 0xc89060, k: 0.28, light: -0.04 },
+  biblioteca: { c: 0x3aa08a, k: 0.26, light: 0 },
+  castelo: { c: 0xffd8a0, k: 0.24, light: 0.06 },
+};
+
+export function themed(src: HTMLCanvasElement, theme?: string): HTMLCanvasElement {
+  const t = theme ? THEME_TINT[theme] : undefined;
+  if (!t) return src;
+  const c = document.createElement('canvas');
+  c.width = src.width;
+  c.height = src.height;
+  const g = c.getContext('2d')!;
+  g.drawImage(src, 0, 0);
+  const img = g.getImageData(0, 0, c.width, c.height);
+  const d = img.data;
+  const tr = (t.c >> 16) & 255;
+  const tg = (t.c >> 8) & 255;
+  const tb = t.c & 255;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 0) continue;
+    const lum = (d[i] + d[i + 1] + d[i + 2]) / 765;
+    const k = t.k * (0.4 + lum * 0.6);
+    for (let j = 0; j < 3; j++) {
+      const v = d[i + j] * (1 - k) + [tr, tg, tb][j] * k * (0.35 + lum) + 255 * t.light;
+      d[i + j] = Math.max(0, Math.min(255, v));
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}

@@ -6,7 +6,7 @@ import { flashOf, unitFrame, unitHeight, type UnitState } from './units';
 
 const ATTACK_ANIM = 0.32;
 import { bayer } from './pixel';
-import { BH, BW, BX, BY, NH, NW, T, drawAmbient, renderScene } from './scenery';
+import { BH, BW, BX, BY, NH, NW, T, drawAmbient, renderScene, themed } from './scenery';
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 const darkTeam = { player: 0x0e2a6e, enemy: 0x5a0e1e } as const;
@@ -52,14 +52,14 @@ export class BattleCanvas {
     this.canvas.className = 'battle-canvas';
     this.g = this.canvas.getContext('2d')!;
     this.g.imageSmoothingEnabled = false;
-    this.bg = renderScene(battle.layer);
+    this.bg = themed(renderScene(battle.layer), battle.mods.theme);
   }
 
   /** troca para a rodada seguinte com a transição dissolvendo o cenário */
   setBattle(battle: Battle): void {
     this.fromBg = this.bg;
     this.battle = battle;
-    this.bg = renderScene(battle.layer);
+    this.bg = themed(renderScene(battle.layer), battle.mods.theme);
     this.tracks.clear();
     this.poofs = [];
     this.transT = 0;

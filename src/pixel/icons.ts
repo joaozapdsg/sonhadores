@@ -1,6 +1,6 @@
 import type { PillowKind } from '../game/save';
 import { INK, PixelCanvas, darker, lighter, type Color } from './pixel';
-import { NH, NW, renderScene } from './scenery';
+import { NH, NW, renderScene, themed } from './scenery';
 
 // Ícones da interface em pixel art, devolvidos como data URL (para <img>).
 
@@ -129,9 +129,20 @@ export const tabIcon = (tab: string) =>
       p.bevel(8, 2, 9, 13, 0xc58bff, 1);
       p.star(12, 8, 2, 0xffe27a);
     } else if (tab === 'jogar') {
-      p.ball(9.5, 9.5, 8, 8, 0xffe9a8, { soft: true });
-      p.ball(12.5, 7.5, 6.5, 6.5, 0x2a1d5c, { shine: false });
-      p.star(14, 13, 2, 0xffffff);
+      // duas espadinhas cruzadas
+      for (const flip of [false, true]) {
+        const X = (x: number) => (flip ? 19 - x : x);
+        for (let i = 0; i < 12; i++) {
+          p.set(X(3 + i), 2 + i, 0xe6ecff);
+          p.set(X(4 + i), 2 + i, 0xb8c4e0);
+        }
+        p.set(X(3), 2, 0xffffff);
+        // guarda dourada, cabo e pomo
+        p.line(X(12), 16, X(16), 12, 0xffc93c);
+        p.line(X(13), 16, X(16), 13, 0xd8962a);
+        p.set(X(16), 16, 0x8a5a3c).set(X(17), 17, 0x8a5a3c);
+        p.rect(Math.min(X(18), X(19)), 18, 2, 2, 0xffc93c);
+      }
     } else if (tab === 'missoes') {
       p.bevel(4, 3, 11, 14, 0xf1e3c6, 1);
       p.rect(3, 2, 13, 2, 0xc8a27a).rect(3, 16, 13, 2, 0xc8a27a);
@@ -165,17 +176,17 @@ export const avatarIcon = () =>
 // ---------------- arte da arena (prévia no início) ----------------
 
 const arenaCache = new Map<number, string>();
-export function arenaArt(rounds: ('sonho' | 'pesadelo')[], id: number): string {
+export function arenaArt(rounds: ('sonho' | 'pesadelo')[], id: number, theme?: string): string {
   let url = arenaCache.get(id);
   if (!url) {
     const c = document.createElement('canvas');
     c.width = NW;
     c.height = NH;
     const g = c.getContext('2d')!;
-    g.drawImage(renderScene(rounds[0]), 0, 0);
+    g.drawImage(themed(renderScene(rounds[0]), theme), 0, 0);
     if (rounds.length > 1) {
       // metade Pesadelo, separada por um rasgo de papel na diagonal
-      const night = renderScene(rounds[1]);
+      const night = themed(renderScene(rounds[1]), theme);
       for (let y = 0; y < NH; y++) {
         const tooth = [0, 1, 2, 1, 0, -1, -1, 0][y % 8] + ((y * 7) % 13 === 0 ? 2 : 0);
         const bx = Math.round(NW * 0.5 + (NH / 2 - y) * 0.3 + tooth);

@@ -566,7 +566,173 @@ function boneca(): PixelCanvas {
   return p;
 }
 
-const CREATURES: Record<string, () => PixelCanvas> = { carneirinho, cavaleiro, fada, chuva, dentes, grito, monstro, gato, aranha, poste, sonambulo, areia, caixa, aviao, sombra, boneca };
+// ---------------- cartas novas (arenas 3-5 e Natal) ----------------
+
+function ursinho(): PixelCanvas {
+  const p = new PixelCanvas(SPRITE, SPRITE);
+  const F = 0xb07a4a;
+  p.ball(20, 27, 10, 9, F, { shine: false });
+  p.ball(20, 28, 6, 5, 0xe8c090, { shine: false });
+  for (const x of [9, 31]) p.ball(x, 25, 3.5, 5, F, { shine: false });
+  for (const x of [13, 27]) p.ball(x, 36, 4, 3, darker(F, 0.08), { shine: false });
+  p.ball(20, 14, 9, 8, F, { shine: false });
+  for (const x of [12, 28]) {
+    p.ball(x, 7, 4, 4, F, { shine: false });
+    p.ball(x, 7, 2, 2, 0xe8c090, { shine: false });
+  }
+  p.ball(20, 17, 4, 3, 0xe8c090, { shine: false });
+  p.rect(18, 15, 4, 2, INK);
+  p.rect(15, 12, 2, 2, INK).rect(23, 12, 2, 2, INK);
+  p.poly([[14, 22], [20, 24], [14, 26]], 0x4a7aff).poly([[26, 22], [20, 24], [26, 26]], 0x4a7aff);
+  for (const y of [27, 30, 33]) p.set(20, y, darker(F, 0.3));
+  p.outline();
+  return p;
+}
+
+function estrela(): PixelCanvas {
+  const p = new PixelCanvas(SPRITE, SPRITE);
+  for (let i = 0; i < 18; i++) p.line(6 + i, 4 + i, 7 + i, 4 + i, mix(0x5a4ab0, 0xfff0a0, i / 18));
+  const pts: [number, number][] = Array.from({ length: 10 }, (_, i) => {
+    const a = -Math.PI / 2 + (Math.PI / 5) * i;
+    const r = i % 2 === 0 ? 11 : 5;
+    return [27 + Math.cos(a) * r, 27 + Math.sin(a) * r];
+  });
+  p.poly(pts, 0xffe27a);
+  p.ball(25, 25, 4, 4, 0xfff6c2, { shine: false });
+  p.set(24, 26, INK).set(28, 26, INK).set(26, 29, 0xc8904a);
+  p.outline();
+  for (const [x, y] of [[8, 30], [14, 36], [34, 8]]) p.star(x, y, 1, 0xffffff);
+  return p;
+}
+
+function pipa(): PixelCanvas {
+  const p = new PixelCanvas(SPRITE, SPRITE);
+  p.poly([[22, 3], [36, 16], [22, 29], [8, 16]], 0xff8fb6);
+  p.poly([[22, 3], [36, 16], [22, 16]], 0xffe27a);
+  p.poly([[22, 29], [8, 16], [22, 16]], 0x8ac8ff);
+  p.line(22, 3, 22, 29, 0x8a5a3c).line(8, 16, 36, 16, 0x8a5a3c);
+  p.rect(17, 12, 2, 2, INK).rect(26, 12, 2, 2, INK);
+  p.line(19, 20, 25, 20, 0xc8304a);
+  p.outline();
+  for (let i = 0; i < 6; i++) {
+    const x = 22 - i * 2 + Math.round(Math.sin(i) * 2);
+    p.set(x, 30 + i, 0xe8e0d0);
+    if (i % 2) p.rect(x - 1, 30 + i, 3, 1, 0x4a7aff);
+  }
+  return p;
+}
+
+function rena(): PixelCanvas {
+  const p = new PixelCanvas(SPRITE, SPRITE);
+  const F = 0xa86a40;
+  for (const x of [9, 13, 24, 28]) p.rect(x, 26, 3, 11, darker(F, 0.2));
+  p.ball(19, 23, 13, 7, F, { shine: false });
+  p.ball(17, 26, 8, 3, 0xe8c8a0, { shine: false });
+  p.ball(31, 14, 6, 5.5, F, { shine: false });
+  p.ball(36, 16, 2.5, 2.2, 0xff3a3a, { shine: false });
+  p.set(35, 15, 0xffc0c0);
+  p.rect(30, 12, 2, 2, INK);
+  for (const dx of [-3, 2]) {
+    p.line(30 + dx, 9, 28 + dx, 2, 0xe8d8b0).line(29 + dx, 5, 25 + dx, 3, 0xe8d8b0).line(30 + dx, 6, 33 + dx, 2, 0xe8d8b0);
+  }
+  p.rect(25, 18, 8, 3, 0xd84a5a).rect(25, 21, 3, 5, 0xb83a4a);
+  p.set(26, 19, 0xffc93c);
+  p.outline();
+  for (const [x, y] of [[4, 8], [12, 4], [6, 16]]) p.star(x, y, 1, 0xffffff);
+  return p;
+}
+
+function bonecoNeve(): PixelCanvas {
+  const p = new PixelCanvas(SPRITE, SPRITE);
+  p.ball(20, 30, 10, 8, 0xf4f8ff, { shine: false });
+  p.ball(20, 18, 7.5, 6.5, 0xf4f8ff, { shine: false });
+  p.ball(20, 9, 5.5, 5, 0xf4f8ff, { shine: false });
+  p.rect(17, 8, 2, 2, INK).rect(22, 8, 2, 2, INK);
+  p.poly([[20, 10], [27, 11], [20, 12]], 0xff8a3a);
+  for (const y of [17, 21, 27, 31]) p.rect(19, y, 2, 2, 0x2a2438);
+  p.rect(12, 13, 16, 3, 0xd84a5a).rect(24, 15, 3, 7, 0xb83a4a);
+  p.rect(13, 3, 14, 2, INK).rect(15, -2, 10, 5, 0x2a2438);
+  p.line(12, 18, 4, 12, 0x8a5a3c).line(28, 18, 36, 12, 0x8a5a3c);
+  p.outline();
+  return p;
+}
+
+function morcego(): PixelCanvas {
+  const p = new PixelCanvas(SPRITE, SPRITE);
+  const B = 0x4a2a6a;
+  for (const [cx, cy, sc] of [[20, 20, 1], [9, 10, 0.6], [31, 30, 0.6]] as [number, number, number][]) {
+    p.poly([[cx - 2, cy - 1], [cx - 14 * sc, cy - 7 * sc], [cx - 11 * sc, cy + 2], [cx - 7 * sc, cy + 1], [cx - 4 * sc, cy + 4 * sc]], darker(B, 0.1));
+    p.poly([[cx + 2, cy - 1], [cx + 14 * sc, cy - 7 * sc], [cx + 11 * sc, cy + 2], [cx + 7 * sc, cy + 1], [cx + 4 * sc, cy + 4 * sc]], darker(B, 0.1));
+    p.ball(cx, cy, 5 * sc, 5 * sc, B, { shine: false });
+    p.set(cx - 2 * sc, cy - 1, 0xff3a4a).set(cx + 2 * sc, cy - 1, 0xff3a4a);
+  }
+  p.outline();
+  return p;
+}
+
+function palhaco(): PixelCanvas {
+  const p = new PixelCanvas(SPRITE, SPRITE);
+  for (let y = 26; y < 38; y++) for (let x = 8; x < 32; x++) p.set(x, y, Math.floor(x / 4) % 2 ? 0xe8403a : 0xffe27a);
+  p.rect(8, 26, 24, 2, 0xfff6c2);
+  for (let k = 0; k < 4; k++) p.rect(16 + (k % 2) * 2, 23 - k * 2, 6, 1, 0xb8b0c8);
+  p.ball(20, 11, 8, 7.5, 0xf8ece8, { shine: false });
+  for (const x of [10, 30]) p.ball(x, 8, 4, 4, 0x4a7aff, { shine: false });
+  p.poly([[15, 5], [25, 5], [20, -2]], 0x6a4ac8);
+  p.rect(16, 9, 2, 2, INK).rect(23, 9, 2, 2, INK);
+  p.ball(20, 13, 2.2, 2, 0xff3a3a, { shine: false });
+  p.line(15, 16, 25, 16, 0xc8304a).set(14, 15, 0xc8304a).set(26, 15, 0xc8304a);
+  p.outline();
+  return p;
+}
+
+function fantasma(): PixelCanvas {
+  const p = new PixelCanvas(SPRITE, SPRITE);
+  p.ball(20, 15, 11, 11, 0xf0f4ff, { shine: false });
+  p.rect(9, 15, 23, 14, 0xf0f4ff);
+  for (let x = 9; x < 32; x++) p.set(x, 29 + (x % 4 < 2 ? 1 : 0), 0xf0f4ff);
+  p.rect(9, 15, 3, 14, 0xd8e0f4);
+  p.ball(15, 14, 2.4, 3.4, INK, { shine: false });
+  p.ball(25, 14, 2.4, 3.4, INK, { shine: false });
+  p.ball(20, 22, 2.6, 3.2, INK, { shine: false });
+  p.outline();
+  return p;
+}
+
+function lobo(): PixelCanvas {
+  const p = new PixelCanvas(SPRITE, SPRITE);
+  const G = 0x6a6a8a;
+  p.line(6, 22, 1, 14, G).line(7, 22, 2, 15, G).line(8, 22, 3, 16, lighter(G, 0.15));
+  for (const x of [10, 14, 24, 28]) p.rect(x, 26, 3, 10, darker(G, 0.2));
+  p.ball(19, 23, 12, 6.5, G, { shine: false });
+  p.ball(18, 26, 7, 3, 0xb8b8d0, { shine: false });
+  p.ball(31, 15, 6, 5.5, G, { shine: false });
+  p.poly([[33, 15], [39, 17], [33, 20]], lighter(G, 0.1));
+  p.poly([[27, 12], [28, 4], [31, 10]], G).poly([[31, 10], [33, 4], [35, 11]], G);
+  p.rect(31, 13, 2, 2, 0xffd23a);
+  p.set(35, 20, 0xffffff).set(37, 20, 0xffffff);
+  p.rect(26, 19, 6, 2, 0xd84a5a);
+  p.outline();
+  return p;
+}
+
+function presente(): PixelCanvas {
+  const p = new PixelCanvas(SPRITE, SPRITE);
+  p.bevel(8, 18, 24, 18, 0x2a7a4a, 1);
+  p.rect(18, 18, 4, 18, 0xd84a5a);
+  p.bevel(6, 12, 28, 6, 0x3a9a5a, 1);
+  p.rect(18, 12, 4, 6, 0xd84a5a);
+  p.poly([[20, 12], [11, 4], [14, 12]], 0xff6a7a).poly([[20, 12], [29, 4], [26, 12]], 0xff6a7a);
+  p.rect(8, 18, 24, 1, 0x0e2a18);
+  p.set(13, 17, 0xffd23a).set(15, 17, 0xffd23a).set(25, 17, 0xffd23a).set(27, 17, 0xffd23a);
+  p.outline();
+  for (const [x, y] of [[4, 6], [36, 8]]) p.poly([[x, y], [x - 3, y - 2], [x - 1, y + 1], [x + 1, y + 1], [x + 3, y - 2]], 0x4a2a6a);
+  return p;
+}
+
+const CREATURES: Record<string, () => PixelCanvas> = {
+  carneirinho, cavaleiro, fada, chuva, dentes, grito, monstro, gato, aranha, poste, sonambulo, areia, caixa, aviao, sombra, boneca,
+  ursinho, estrela, pipa, rena, bonecoNeve, morcego, palhaco, fantasma, lobo, presente,
+};
 
 const spriteCache = new Map<string, PixelCanvas>();
 export function creatureSprite(id: string): PixelCanvas {
@@ -724,7 +890,70 @@ function web(p: PixelCanvas, x: number, y: number, dx: number, dy: number, len: 
   for (const t of [0.4, 0.75]) p.line(x + dx * len * t, y, x, y + dy * len * t, c);
 }
 
+/** noite de Natal: céu azul-escuro, neve caindo e pinheirinhos com luzes */
+function natalNight(p: PixelCanvas, seed: number): void {
+  sky(p, [0x0e1a3a, 0x1a2a5a, 0x2a3a7a, 0x3a4a8a], 14, seed);
+  const r = rng(seed);
+  for (let i = 0; i < 40; i++) p.set(Math.floor(r() * ART_W), Math.floor(r() * ART_H), 0xffffff);
+  hills(p, 36, 0xe8f0ff, 2, seed);
+  for (const x of [6, 50]) {
+    p.poly([[x, 14], [x - 6, 36], [x + 6, 36]], 0x1e5a3a);
+    p.poly([[x, 14], [x - 3, 24], [x + 3, 24]], 0x2a7a4a);
+    for (const [dx, dy, c] of [[-2, 22, 0xff4a5a], [2, 27, 0xffe27a], [-3, 31, 0x7ae0ff], [3, 33, 0xff4a5a]] as [number, number, Color][]) p.set(x + dx, dy, c);
+    p.star(x, 13, 1, 0xffe27a);
+  }
+}
+
 const BACKDROPS: Record<string, (p: PixelCanvas) => void> = {
+  rena: (p) => natalNight(p, 41),
+  bonecoNeve: (p) => natalNight(p, 42),
+  presente: (p) => {
+    natalNight(p, 43);
+    p.rect(0, 40, ART_W, 8, 0x2a1a30);
+  },
+  ursinho: (p) => {
+    for (let y = 0; y < ART_H; y++) for (let x = 0; x < ART_W; x++) p.set(x, y, Math.floor(y / 6) % 2 ? 0x5a3a6a : 0x6a4478);
+    p.rect(0, 38, ART_W, 10, 0xc87a6a);
+    for (let x = 0; x < ART_W; x += 4) p.set(x, 39, 0xe8a090);
+    p.rect(40, 6, 14, 12, 0x3a2a58);
+    p.rect(41, 7, 12, 10, 0x8ab8f0);
+    p.ball(47, 11, 2.5, 2.5, 0xfff1c4, { shine: false });
+  },
+  estrela: (p) => {
+    sky(p, [0x0a0828, 0x161040, 0x241a5a, 0x3a2a7a], 40, 44);
+    hills(p, 40, 0x1a1440, 2, 4);
+  },
+  pipa: (p) => {
+    sky(p, [0x3a2a7a, 0x8a4a9a, 0xe0788a, 0xffb888], 4, 45);
+    for (const [x, y, r] of [[10, 20, 6], [46, 12, 7], [30, 30, 5]] as [number, number, number][]) p.ball(x, y, r, r * 0.55, 0xffd8e8, { soft: true, shine: false });
+    hills(p, 40, 0x6a3a6a, 2, 6);
+  },
+  morcego: (p) => {
+    sky(p, [0x0a0610, 0x160c22, 0x24123a], 10, 46);
+    p.ball(44, 12, 7, 7, 0xd8d8e8, { shine: false });
+    p.rect(0, 34, ART_W, 14, 0x1a1020);
+    for (let x = 0; x < ART_W; x += 6) p.poly([[x, 34], [x + 3, 28], [x + 6, 34]], 0x1a1020);
+  },
+  palhaco: (p) => {
+    for (let y = 0; y < ART_H; y++) for (let x = 0; x < ART_W; x++) p.set(x, y, Math.floor((x + y * 0.4) / 6) % 2 ? 0x3a0a1a : 0x2a0a2a);
+    p.rect(0, 40, ART_W, 8, 0x1a0812);
+    for (const x of [8, 30, 52]) p.ball(x, 6, 2.5, 2.5, 0xffe27a, { shine: false });
+  },
+  fantasma: (p) => {
+    p.vgrad(0, 0, ART_W, ART_H, [0x0a1028, 0x121a3a, 0x1a2448]);
+    for (const x of [6, 26, 46]) {
+      p.rect(x, 8, 10, 30, 0x0a0a1a);
+      p.rect(x + 7, 22, 1, 2, 0xb8a060);
+    }
+    p.rect(0, 38, ART_W, 10, 0x2a1a30);
+    for (let x = 0; x < ART_W; x += 3) p.set(x, 41, 0x4a2a48);
+  },
+  lobo: (p) => {
+    sky(p, [0x0a1420, 0x12243a, 0x1a3448], 14, 47);
+    p.ball(46, 10, 6, 6, 0xfff1c4, { soft: true, shine: false });
+    for (const [x, h] of [[4, 30], [14, 24], [52, 28]]) p.poly([[x, 48 - h], [x - 6, 48], [x + 6, 48]], 0x0e2a24);
+    hills(p, 40, 0x1a3a2a, 1, 7);
+  },
   // campo noturno com cerca para os carneirinhos pularem
   carneirinho: (p) => {
     sky(p, [0x1a2a5a, 0x2a3f7a, 0x4a5aa0, 0x7a86c8], 20, 11);

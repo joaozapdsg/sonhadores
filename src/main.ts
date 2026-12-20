@@ -81,7 +81,7 @@ function play(arenaId: number, demo = false): void {
     root,
     arenaId,
     demo,
-    { player: playerDecks(s), enemy: botDecks(s, STARTER_DECKS) },
+    { player: playerDecks(s), enemy: botDecks(s, STARTER_DECKS, arenaId) },
     (result) => {
       const save = loadSave();
       const rewards = applyMatch(save, {

@@ -2,6 +2,7 @@ import { TIER_NAME, tierOf } from '../pixel/cardRender';
 import type { CardDef } from '../sim/types';
 import { h } from './dom';
 import { pixelCard } from './pixelCard';
+import { sfx } from '../audio/sound';
 
 // Comemorações: explosão de estrelas, confete, números contando e a cerimônia de upar carta.
 
@@ -84,6 +85,7 @@ export function upgradeCeremony(host: HTMLElement, card: CardDef, from: number, 
   const ok = h('button', 'btn primary cer-ok', 'Continuar');
   const wrap = h('div', 'ceremony', [stage, lvl, banner, statRow, ok]);
   host.appendChild(wrap);
+  sfx('charge');
 
   let done = false;
   const finish = () => {
@@ -99,6 +101,7 @@ export function upgradeCeremony(host: HTMLElement, card: CardDef, from: number, 
   // 1) carregando (treme cada vez mais) → 2) clarão → 3) carta nova + estrelas + números
   setTimeout(() => {
     wrap.classList.add('flash');
+    sfx('levelup');
     const slot = stage.querySelector('.cer-card') as HTMLElement;
     slot.classList.remove('charging');
     slot.replaceChildren(newCard);

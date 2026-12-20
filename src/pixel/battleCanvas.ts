@@ -171,6 +171,7 @@ export class BattleCanvas {
 
     this.drawEffects(t);
     this.drawPoofs(dt);
+    this.drawDark(t);
     if (drag?.at) this.drawGhost(drag);
     g.setTransform(1, 0, 0, 1, 0, 0);
   }
@@ -414,6 +415,49 @@ export class BattleCanvas {
       }
     }
     void t;
+  }
+
+  private darkCv: HTMLCanvasElement | null = null;
+  /** Escuridão do Pesadelo: pisca antes, depois apaga tudo menos um pouquinho de luz em volta das tropas */
+  private drawDark(t: number): void {
+    const phase = this.battle.darkPhase;
+    if (phase === 'none') return;
+    const g = this.g;
+    if (phase === 'warn') {
+      const f = Math.sin(t * 37) * Math.sin(t * 13);
+      if (f > 0.2) {
+        g.fillStyle = `rgba(4,1,10,${0.25 + f * 0.4})`;
+        g.fillRect(0, 0, NW, NH);
+      }
+      return;
+    }
+    if (!this.darkCv) {
+      this.darkCv = document.createElement('canvas');
+      this.darkCv.width = NW;
+      this.darkCv.height = NH;
+    }
+    const d = this.darkCv.getContext('2d')!;
+    d.globalCompositeOperation = 'source-over';
+    d.clearRect(0, 0, NW, NH);
+    d.fillStyle = 'rgba(4,1,12,0.86)';
+    d.fillRect(0, 0, NW, NH);
+    d.globalCompositeOperation = 'destination-out';
+    for (const u of this.battle.units) {
+      const p = this.toNative(u.x, u.y);
+      const r = 13 + u.radius * 6;
+      const gr = d.createRadialGradient(p.x, p.y - 6, 2, p.x, p.y - 6, r);
+      gr.addColorStop(0, 'rgba(0,0,0,0.85)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = gr;
+      d.fillRect(p.x - r, p.y - 6 - r, r * 2, r * 2);
+    }
+    g.drawImage(this.darkCv, 0, 0);
+    // brasinha nas Lamparinas apagadas
+    for (const l of this.battle.lamps) {
+      const p = this.toNative(l.x, l.y);
+      g.fillStyle = Math.sin(t * 6) > 0 ? '#5a1a2a' : '#3a0a1a';
+      g.fillRect(Math.round(p.x) - 1, Math.round(p.y) - 14, 3, 2);
+    }
   }
 
   private drawPoofs(dt: number): void {

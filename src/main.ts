@@ -1,6 +1,7 @@
 import './style.css';
 import './app-skin.css';
 import { installUiKit } from './pixel/uiKit';
+import { installAudioUnlock } from './audio/sound';
 import { STARTER_DECKS } from './data/decks';
 import { CARDS } from './data/cards';
 import { applyMatch, botDecks, playerDecks } from './game/economy';
@@ -12,6 +13,7 @@ import { randomLook } from './pixel/guardian';
 import { showSpriteSheet } from './ui/devSprites';
 
 installUiKit();
+installAudioUnlock();
 const root = document.getElementById('app')!;
 
 const nav: AppNav = { play, tutorial };

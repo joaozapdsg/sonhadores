@@ -20,6 +20,10 @@ import {
   ROUND_TIME,
   SPELL_LAMP_FACTOR,
   SPELL_TRAVEL,
+  DARK_EVERY,
+  DARK_FIRST,
+  DARK_LEN,
+  DARK_WARN,
 } from './constants';
 import { TOKENS } from '../data/cards';
 import type { Ability, CardDef, Effect, Lamp, Layer, Side, SpellStats, TroopStats, Unit, Winner, Zone } from './types';
@@ -100,6 +104,15 @@ export class Battle {
 
   get timeLeft(): number {
     return Math.max(0, ROUND_TIME - this.time);
+  }
+
+  /** Escuridão do Pesadelo: 'warn' (piscando), 'dark' (apagado, Lamparinas não atiram) */
+  get darkPhase(): 'none' | 'warn' | 'dark' {
+    if (this.layer !== 'pesadelo') return 'none';
+    const k = this.time - (DARK_FIRST - DARK_WARN);
+    if (k < 0) return 'none';
+    const c = k % DARK_EVERY;
+    return c < DARK_WARN ? 'warn' : c < DARK_WARN + DARK_LEN ? 'dark' : 'none';
   }
 
   get doubleEnergy(): boolean {
@@ -502,6 +515,7 @@ export class Battle {
   }
 
   private updateLamps(dt: number): void {
+    if (this.darkPhase === 'dark') return;
     for (const lamp of this.lamps) {
       if (lamp.hp <= 0) continue;
       lamp.cooldown = Math.max(0, lamp.cooldown - dt);

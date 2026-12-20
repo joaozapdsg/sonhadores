@@ -52,6 +52,9 @@ Como tudo acontece num sonho, **qualquer coisa pode virar carta**: gigantes, bru
 - Tropas, Sono e mão **não passam** de uma rodada para a outra. Cada rodada começa do zero.
 - A Arena 1 (Cochilo) tem só a rodada do Sonho (tutorial).
 
+### 3.1b Escuridão (só no Pesadelo)
+A partir de 20 s de rodada, a cada 22 s as luzes **piscam por 1,6 s** (aviso) e depois **apagam por 3,5 s**. No escuro, **as Lamparinas não atiram**: é a janela para empurrar um ataque. Dá identidade à segunda rodada e premia quem guarda Sono para o momento certo. No simulador, os Apagões na arena 2 subiram de ~17% para ~30% das rodadas, sem desequilibrar.
+
 ### 3.2 Tempo e energia
 | Item | Valor 🧪 |
 |---|---|

@@ -12,6 +12,8 @@ import { renderCardBackV2 } from '../pixel/cardRender';
 import { CARDS } from '../data/cards';
 import type { Look } from '../pixel/guardian';
 import { runTutorial } from './tutorial';
+import { meltMusic, playMusic, sfx, voice } from '../audio/sound';
+import type { Effect } from '../sim/types';
 
 const STEP = 1 / 30;
 const LAYER_NAME: Record<Layer, string> = { sonho: 'Sonho', pesadelo: 'Pesadelo' };
@@ -198,6 +200,54 @@ export function startBattle(
     });
   }
 
+  // ---------- som: observa a rodada e toca o que acontece ----------
+  let seenFx = new WeakSet<Effect>();
+  let knownUnits = new Map<number, number>();
+  let lampHp = { player: battle.lampOf('player').hp, enemy: battle.lampOf('enemy').hp };
+  const FX_SOUND: Partial<Record<Effect['kind'], [string, number]>> = {
+    shot: ['shot', 0.08],
+    boom: ['boom', 0.15],
+    cast: ['play', 0.05],
+    heal: ['heal', 0.3],
+    steal: ['steal', 0.2],
+    pop: ['pop', 0.1],
+    blink: ['blink', 0.1],
+    web: ['web', 0.3],
+  };
+  function resetAudioWatch(): void {
+    seenFx = new WeakSet();
+    knownUnits = new Map();
+    lampHp = { player: battle.lampOf('player').hp, enemy: battle.lampOf('enemy').hp };
+  }
+  function audioTick(): void {
+    for (const e of battle.effects) {
+      if (seenFx.has(e)) continue;
+      seenFx.add(e);
+      if (e.kind === 'spell' && e.cardId) voice(e.cardId);
+      const fs = FX_SOUND[e.kind];
+      if (fs) sfx(fs[0], fs[1]);
+    }
+    const alive = new Set<number>();
+    for (const u of battle.units) {
+      alive.add(u.id);
+      const last = knownUnits.get(u.id);
+      if (last === undefined) voice(u.card.id);
+      else if (u.cooldown > last + 0.05 && u.troop.range <= 1.5 && !u.troop.heal) sfx('slash', 0.06);
+      knownUnits.set(u.id, u.cooldown);
+    }
+    for (const id of knownUnits.keys())
+      if (!alive.has(id)) {
+        knownUnits.delete(id);
+        sfx('poof', 0.08);
+      }
+    for (const side of ['player', 'enemy'] as const) {
+      const hp = battle.lampOf(side).hp;
+      if (hp < lampHp[side] - 0.5) sfx(hp <= 0 ? 'apagao' : 'lampHit', hp <= 0 ? 0 : 0.15);
+      lampHp[side] = hp;
+    }
+  }
+  playMusic(battle.layer === 'pesadelo' ? 'pesadelo' : 'sonho');
+
   // ---------- escala do campo ----------
   let scale = 3;
   function layout(): void {
@@ -251,6 +301,7 @@ export function startBattle(
     drag = { card, at: null, ok: false };
     floating.replaceChildren(pixelMini(card));
     floating.style.display = 'block';
+    sfx('pick');
     slots[i].classList.add('dragging');
     moveDrag(ev);
     window.addEventListener('pointermove', moveDrag);
@@ -297,6 +348,8 @@ export function startBattle(
     }
   }
 
+  let lastDark: 'none' | 'warn' | 'dark' = 'none';
+  let darkExplained = false;
   let toastTimer = 0;
   function showToast(msg: string): void {
     toast.textContent = msg;
@@ -354,7 +407,20 @@ export function startBattle(
     timer.classList.toggle('danger', t <= 10);
     roundTag.textContent = nRounds > 1 ? `Rodada ${match.round + 1}/${nRounds} · ${LAYER_NAME[battle.layer]}` : LAYER_NAME[battle.layer];
     roundTag.className = `b-round ${battle.layer}`;
-    timerSub.textContent = battle.doubleEnergy && phase === 'play' ? 'Sono ×2' : '';
+    const dk = phase === 'play' ? battle.darkPhase : 'none';
+    timerSub.textContent = dk === 'dark' ? 'Escuridão!' : dk === 'warn' ? 'As luzes piscam...' : battle.doubleEnergy && phase === 'play' ? 'Sono ×2' : '';
+    timerSub.classList.toggle('dark', dk !== 'none');
+    if (dk !== lastDark) {
+      if (dk === 'dark') {
+        sfx('dark');
+        if (!darkExplained) {
+          darkExplained = true;
+          showToast('Escuridão: as Lamparinas não atiram. Ataque!');
+        }
+      }
+      lastDark = dk;
+    }
+    if (dk === 'warn') sfx('flicker', 0.18);
     const live = phase === 'play' || phase === 'roundEnd';
     const cur = (side: 'player' | 'enemy') => match.total(side) + (live && match.results.length === match.round ? battle.score(side) : 0);
     enemyScore.textContent = String(cur('enemy'));
@@ -420,9 +486,25 @@ export function startBattle(
     }, 900);
     handIds = [];
     nextId = '';
+    resetAudioWatch();
     buildLampLabels();
     phase = 'transition';
     phaseT = 0;
+    if (battle.layer === 'pesadelo') {
+      meltMusic(1.6);
+      sfx('rip');
+      stage.classList.add('rotting');
+      const tear = h('div', 'b-tear');
+      tear.innerHTML =
+        '<svg viewBox="0 0 100 160" preserveAspectRatio="none"><path d="M52 0 L46 18 L57 30 L44 47 L58 62 L47 80 L60 96 L45 112 L56 128 L48 146 L54 160" /></svg>';
+      stage.appendChild(tear);
+      window.setTimeout(() => sfx('heartbeat'), 1100);
+      window.setTimeout(() => sfx('heartbeat'), 1900);
+      window.setTimeout(() => {
+        tear.remove();
+        stage.classList.remove('rotting');
+      }, 2600);
+    }
     banner.className = 'b-banner show rot';
     banner.replaceChildren(h('b', '', 'O sonho está apodrecendo...'), h('small', '', `Rodada ${match.round + 1} · ${LAYER_NAME[battle.layer]}`));
   }
@@ -467,9 +549,14 @@ export function startBattle(
     if (phase === 'transition' && !view.transitioning && phaseT > 2.4) {
       phase = 'intro';
       phaseT = 0;
-      showBanner(`Rodada ${match.round + 1} · ${LAYER_NAME[battle.layer]}`, 'Agora vale o deck do Pesadelo', battle.layer, 1700);
+      if (battle.layer === 'pesadelo') {
+        playMusic('pesadelo');
+        sfx('heartbeat');
+        showBanner('PESADELO', 'No escuro, as Lamparinas não atiram', 'pesadelo glitch', 2200);
+      } else showBanner(`Rodada ${match.round + 1} · ${LAYER_NAME[battle.layer]}`, '', battle.layer, 1700);
     }
 
+    if (phase === 'play') audioTick();
     view.draw(Math.max(0, now - t0) / 1000, dt, drag);
     syncHand();
     syncTop();

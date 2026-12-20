@@ -39,3 +39,9 @@ export const SPEED = {
 
 export const HAND_SIZE = 4;
 export const DECK_SIZE = 6;
+
+/** Pesadelo: as luzes apagam de tempos em tempos (as Lamparinas param de atirar no escuro) */
+export const DARK_FIRST = 20;
+export const DARK_EVERY = 22;
+export const DARK_WARN = 1.6;
+export const DARK_LEN = 3.5;

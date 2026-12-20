@@ -111,7 +111,9 @@ export class Bot {
   }
 
   private attack(): Action | null {
-    if (this.state.energy < this.diff.attackAt) return null;
+    // no escuro do Pesadelo as Lamparinas não atiram: hora de atacar
+    const dark = this.b.darkPhase !== 'none';
+    if (this.state.energy < this.diff.attackAt - (dark ? 3 : 0)) return null;
     if (this.b.lampOf(opponent(this.side)).hp <= 0) return null;
     const troops = this.affordable()
       .map((o) => ({ ...o, t: resolveCard(o.card, this.b.layer).troop }))

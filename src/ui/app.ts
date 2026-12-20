@@ -28,6 +28,7 @@ import type { BattleResult } from './battleScreen';
 import { h } from './dom';
 import { IslandView, type IslandLabel } from './island';
 import { burst, confetti, countUp, upgradeCeremony } from './celebrate';
+import { getPrefs, playMusic, setPrefs, sfx } from '../audio/sound';
 import { guardianPreview, lookEditor } from './onboarding';
 import { TIER_NAME, cardInfo, pixelCard, pixelMini } from './pixelCard';
 import { tierOf } from '../pixel/cardRender';
@@ -68,6 +69,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
   if (after) spawnNext = `arena-${after.result.arenaId}` as PlaceId;
   const s: SaveData = loadSave();
   const save = () => writeSave(s);
+  playMusic('ilha');
 
   // ---------------- casca: topo + página + abas ----------------
   const page = h('main', 'app-page');
@@ -189,9 +191,12 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     const stage = h('div', 'open-stage', [big, h('p', 'open-hint', 'Toque para abrir')]);
     const close = modal(PILLOWS[kind].name, [stage], 'open-modal');
     let opened = false;
+    const shakeT = window.setInterval(() => sfx('pillowShake', 0.3), 500);
     stage.addEventListener('click', () => {
       if (opened) return;
       opened = true;
+      window.clearInterval(shakeT);
+      sfx('pillowBurst');
       big.classList.add('burst');
       setTimeout(() => {
         const items: HTMLElement[] = [];
@@ -674,6 +679,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
         save();
         syncTop();
         toast('Recompensa coletada!');
+        sfx('coin');
         missionsPage();
       });
       const bar = h('div', 'm-bar', [h('i', '')]);
@@ -720,6 +726,17 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     });
     const wardrobe = h('button', 'btn small primary', 'Guarda-roupa');
     wardrobe.addEventListener('click', showWardrobe);
+    const ap = getPrefs();
+    const musicBtn = h('button', `btn small ${ap.music ? '' : 'disabled'}`, ap.music ? 'Música: sim' : 'Música: não');
+    const sfxBtn = h('button', `btn small ${ap.sfx ? '' : 'disabled'}`, ap.sfx ? 'Efeitos: sim' : 'Efeitos: não');
+    musicBtn.addEventListener('click', () => {
+      setPrefs({ music: !getPrefs().music });
+      profilePage();
+    });
+    sfxBtn.addEventListener('click', () => {
+      setPrefs({ sfx: !getPrefs().sfx });
+      profilePage();
+    });
     const reset = h('button', 'btn danger small', 'Recomeçar progresso');
     reset.addEventListener('click', () =>
       confirmBox('Recomeçar?', 'Isso apaga troféus, cartas, gemas e travesseiros deste aparelho.', 'Apagar tudo', () => {
@@ -741,6 +758,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
           stat('Aproveitamento', `${rate}%`),
           stat('Níveis de cartas', String(levels)),
         ]),
+        h('div', 'row', [musicBtn, sfxBtn]),
         h('div', 'row', [reset]),
       ]),
     );
@@ -798,11 +816,16 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       countUp(trophyN, 0, rw.trophyDelta, 700, rw.trophyDelta > 0 ? '+' : '');
       countUp(xpN, 0, rw.xp, 700, '+');
     }, 500);
+    sfx(win ? 'victory' : r.winner === 'enemy' ? 'defeat' : 'round');
     if (win) {
       stop = confetti(modalLayer, 70);
       setTimeout(() => burst(body.querySelector('.res-score') as HTMLElement, 26, 150), 900);
     }
-    if (rw.levelUp) setTimeout(() => burst(body.querySelector('.levelup') as HTMLElement, 20, 110), 1300);
+    if (rw.levelUp)
+      setTimeout(() => {
+        burst(body.querySelector('.levelup') as HTMLElement, 20, 110);
+        sfx('levelup');
+      }, 1300);
     ok.addEventListener('click', close);
     again.addEventListener('click', () => {
       close();

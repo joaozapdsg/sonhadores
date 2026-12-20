@@ -36,6 +36,7 @@ import { INK } from '../pixel/pixel';
 import { unitFrame } from '../pixel/units';
 import { h } from './dom';
 import { findPath } from './pathfind';
+import { getPrefs, setPrefs, sfx, voice } from '../audio/sound';
 
 // A Ilha do Guardião: tocar no chão = andar; tocar num lugar = entrar; arrastar = olhar; pinça/roda = zoom.
 
@@ -163,9 +164,15 @@ export class IslandView {
     this.fxLayer = h('div', 'isle-fx');
     const zin = h('button', 'isle-zoom', '+');
     const zout = h('button', 'isle-zoom', '−');
+    const snd = h('button', `isle-zoom snd ${getPrefs().music || getPrefs().sfx ? '' : 'off'}`, '♪');
+    snd.addEventListener('click', () => {
+      const on = !(getPrefs().music || getPrefs().sfx);
+      setPrefs({ music: on, sfx: on });
+      snd.classList.toggle('off', !on);
+    });
     zin.addEventListener('click', () => this.zoomTo(Math.min(Z_MAX, this.z * 1.5)));
     zout.addEventListener('click', () => this.zoomTo(Math.max(this.zMin, this.z / 1.5)));
-    this.el = h('div', 'isle', [this.canvas, this.tagLayer, this.fxLayer, h('div', 'isle-zooms', [zin, zout])]);
+    this.el = h('div', 'isle', [this.canvas, this.tagLayer, this.fxLayer, h('div', 'isle-zooms', [zin, zout, snd])]);
 
     const spawnPlace = PLACES.find((p) => p.id === opts.spawn);
     const [sx, sy] = spawnPlace ? spawnPlace.door : lastSpot ?? START;
@@ -355,6 +362,7 @@ export class IslandView {
     for (const s of this.sheep)
       if (Math.abs(wx - s.x) < 9 && wy > s.y - 16 && wy < s.y + 3) {
         this.floatText(s.x, s.y - 18, 'Béé!');
+        voice('carneirinho');
         s.wait = 1.2;
         s.path = [];
         return;
@@ -389,6 +397,7 @@ export class IslandView {
   }
 
   private startEnter(id: PlaceId): void {
+    sfx(id.startsWith('arena') ? 'portal' : 'pop');
     this.entering = 0.001;
     this.enterId = id;
   }
@@ -486,6 +495,7 @@ export class IslandView {
     const gd = this.guard;
     const moving = this.step(gd, dt, SPEED);
     if (!moving) gd.walkT = 0;
+    else if (Math.floor(gd.walkT * 4.5) !== Math.floor((gd.walkT - dt) * 4.5)) sfx('step', 0.1);
     if (!moving && this.target && !this.entering) {
       const id = this.target;
       this.target = null;

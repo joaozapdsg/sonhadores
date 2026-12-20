@@ -8,7 +8,7 @@ import { INK, PixelCanvas, bayer, darker, lighter, mix, rng, type Color } from '
 export const T = 10;
 export const BW = BOARD_W * T; // 90
 export const BH = BOARD_H * T; // 160
-export const NW = 130;
+export const NW = BW + 40;
 export const NH = 194;
 export const BX = 20;
 export const BY = 22;
@@ -391,10 +391,10 @@ export function renderScene(layer: Layer): HTMLCanvasElement {
   }
   // lua
   if (!night) {
-    p.glow(116, 10, 18, 0xfff1c4, 0.35);
-    p.ball(116, 10, 9, 9, 0xfff1c4, { soft: true, shine: false });
-    p.ball(120, 7, 8, 8, 0x1d1650, { shine: false, soft: true });
-    p.set(111, 12, 0xe8d8a0).set(113, 15, 0xe8d8a0);
+    p.glow(NW - 14, 10, 18, 0xfff1c4, 0.35);
+    p.ball(NW - 14, 10, 9, 9, 0xfff1c4, { soft: true, shine: false });
+    p.ball(NW - 10, 7, 8, 8, 0x1d1650, { shine: false, soft: true });
+    p.set(NW - 19, 12, 0xe8d8a0).set(NW - 17, 15, 0xe8d8a0);
   } else {
     p.glow(14, 10, 18, 0xff4a4a, 0.3);
     p.ball(14, 10, 9, 9, 0xd84a4a, { soft: true, shine: false });
@@ -411,7 +411,7 @@ export function renderScene(layer: Layer): HTMLCanvasElement {
       if (t > bayer(x, y)) p.set(x, y, mix(p.get(x, y) ?? 0, 0x4a1438, 0.6));
     }
     // mãos saindo de baixo da cama
-    for (const hx of [8, 116]) {
+    for (const hx of [8, NW - 14]) {
       p.rect(hx, NH - 18, 3, 18, 0x14060e);
       for (let f = 0; f < 3; f++) p.rect(hx - 2 + f * 3, NH - 22 - (f % 2), 1, 4, 0x14060e);
     }
@@ -494,7 +494,7 @@ const px = (g: CanvasRenderingContext2D, x: number, y: number, c: string, w = 1,
 export function drawAmbient(g: CanvasRenderingContext2D, layer: Layer, t: number): void {
   if (layer === 'sonho') {
     // móbiles pendurados balançando
-    for (const [ax, len, ph] of [[7, 34, 0], [123, 28, 1.7]]) {
+    for (const [ax, len, ph] of [[7, 34, 0], [NW - 7, 28, 1.7]]) {
       const sw = Math.sin(t * 1.2 + ph) * 3;
       for (let y = 0; y < len; y++) px(g, ax + (sw * y) / len, y, '#cfc4f0');
       const ex = ax + sw;
@@ -538,7 +538,7 @@ export function drawAmbient(g: CanvasRenderingContext2D, layer: Layer, t: number
     }
   } else {
     // aranhas descendo
-    for (const [ax, base, ph] of [[16, 18, 0], [114, 24, 2.1]]) {
+    for (const [ax, base, ph] of [[16, 18, 0], [NW - 16, 24, 2.1]]) {
       const len = base + Math.sin(t * 0.9 + ph) * 8;
       for (let y = 0; y < len; y++) if (y % 2 === 0) px(g, ax, y, '#8a8098');
       px(g, ax - 2, len, '#1a1020', 5, 3);

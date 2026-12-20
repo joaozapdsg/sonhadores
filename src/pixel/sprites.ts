@@ -459,7 +459,114 @@ function areia(): PixelCanvas {
   return p;
 }
 
-const CREATURES: Record<string, () => PixelCanvas> = { carneirinho, cavaleiro, fada, chuva, dentes, grito, monstro, gato, aranha, poste, sonambulo, areia };
+// ---------------- cartas novas ----------------
+
+/** Caixa de Música: caixinha aberta, bailarina girando e notas no ar */
+function caixa(): PixelCanvas {
+  const p = new PixelCanvas(SPRITE, SPRITE);
+  const WOOD = 0xc0704a;
+  // tampa aberta com espelho
+  p.poly([[9, 18], [31, 18], [29, 6], [11, 6]], darker(WOOD, 0.1));
+  p.poly([[12, 16], [28, 16], [27, 8], [13, 8]], 0xbfe0ff);
+  p.line(14, 9, 17, 15, 0xffffff).line(16, 9, 18, 13, 0xeaf6ff);
+  // caixa
+  p.bevel(8, 22, 24, 12, WOOD, 1);
+  p.rect(8, 22, 24, 2, lighter(WOOD, 0.15));
+  p.rect(8, 27, 24, 1, 0xffd25a);
+  p.ball(20, 30, 2, 1.6, 0xffd25a, { shine: false });
+  for (const x of [11, 29]) p.ball(x, 31, 1.4, 1.4, 0xffd25a, { shine: false });
+  // manivela
+  p.rect(32, 26, 3, 1, 0xb8b0c8).rect(34, 23, 1, 4, 0xb8b0c8).ball(34.5, 22, 1.4, 1.4, 0xff8fb6, { shine: false });
+  // bailarina
+  p.rect(19, 15, 2, 7, 0xffd2a8);
+  p.poly([[15, 17], [25, 17], [22, 14], [18, 14]], 0xff9fc8);
+  p.rect(17, 17, 6, 1, 0xffc8e0);
+  p.ball(20, 11, 2, 2, 0xffd2a8, { shine: false });
+  p.ball(20, 9, 1.6, 1.2, 0x7a4a30, { shine: false });
+  p.line(21, 13, 25, 9, 0xffd2a8).line(19, 13, 16, 10, 0xffd2a8);
+  p.outline();
+  // notas musicais
+  for (const [x, y, c] of [[6, 10, 0xffe27a], [33, 12, 0xc8b6ff], [5, 20, 0xc8b6ff], [35, 4, 0xffe27a]] as [number, number, number][]) {
+    p.rect(x, y, 2, 2, c).rect(x + 1, y - 4, 1, 4, c).set(x + 2, y - 4, c).set(x + 3, y - 3, c);
+  }
+  return p;
+}
+
+/** Avião de Papel: dobrado, rasgando o céu com rastro de estrelas */
+function aviao(): PixelCanvas {
+  const p = new PixelCanvas(SPRITE, SPRITE);
+  const PAPER = 0xf4f6ff;
+  p.poly([[6, 26], [34, 12], [18, 30]], PAPER);
+  p.poly([[34, 12], [18, 30], [20, 22]], 0xc8d0ec);
+  p.poly([[34, 12], [14, 24], [20, 22]], 0xdfe4f8);
+  p.line(6, 26, 34, 12, 0xffffff);
+  p.line(20, 22, 18, 30, 0x9aa4c8);
+  // linhas do caderno
+  for (let i = 0; i < 3; i++) p.line(12 + i * 5, 25 - i * 2, 15 + i * 5, 24 - i * 2, 0x9ab8f0);
+  p.set(24, 19, 0xff7a9a);
+  p.outline();
+  // rastro de estrelinhas
+  for (const [x, y, sz] of [[4, 31, 2], [9, 34, 1], [2, 36, 1], [12, 31, 1]] as [number, number, 1 | 2][]) p.star(x, y, sz, 0xffe27a);
+  for (let i = 0; i < 6; i++) p.set(5 + i * 2, 30 - i, 0xeaf2ff);
+  return p;
+}
+
+/** Sombra Gulosa: vulto roxo de boca enorme, engolindo carneirinhos */
+function sombra(): PixelCanvas {
+  const p = new PixelCanvas(SPRITE, SPRITE);
+  const S = 0x3a2460;
+  p.ball(20, 20, 13, 14, S, { soft: true, shine: false });
+  // cauda esfiapada
+  for (let i = 0; i < 6; i++) p.poly([[9 + i * 4, 30], [13 + i * 4, 30], [11 + i * 4, 37 - (i % 2) * 3]], S);
+  p.ball(16, 14, 6, 6, lighter(S, 0.12), { shine: false });
+  // olhos e boca
+  p.ball(14, 15, 2.6, 2.2, 0xffe27a, { shine: false });
+  p.ball(25, 15, 2.6, 2.2, 0xffe27a, { shine: false });
+  p.rect(14, 14, 1, 3, 0x140c22).rect(25, 14, 1, 3, 0x140c22);
+  p.poly([[11, 21], [29, 21], [26, 29], [14, 29]], 0x140c22);
+  for (let x = 12; x < 29; x += 3) p.poly([[x, 21], [x + 2, 21], [x + 1, 24]], 0xffffff);
+  p.outline();
+  // carneirinho sendo engolido
+  p.ball(20, 27, 3, 2, 0xf6f0e4, { shine: false });
+  p.ball(23, 27, 1.4, 1.6, 0x3a2e48, { shine: false });
+  // "Zs" roubados voando
+  for (const [x, y] of [[5, 8], [33, 6], [35, 22]]) {
+    p.rect(x, y, 3, 1, 0xc8b6ff).set(x + 1, y + 1, 0xc8b6ff).rect(x, y + 2, 3, 1, 0xc8b6ff);
+  }
+  return p;
+}
+
+/** Boneca de Porcelana: rosto rachado, vestido rendado, olhos que seguem */
+function boneca(): PixelCanvas {
+  const p = new PixelCanvas(SPRITE, SPRITE);
+  const PORC = 0xf8ece8;
+  // vestido
+  p.poly([[14, 20], [26, 20], [31, 35], [9, 35]], 0x8a3a5a);
+  p.rect(9, 33, 22, 2, 0xf4e4e0);
+  for (let x = 9; x < 31; x += 2) p.set(x, 35, 0xf4e4e0);
+  p.rect(16, 20, 8, 3, 0xf4e4e0);
+  p.rect(13, 21, 2, 7, PORC).rect(25, 21, 2, 7, PORC);
+  // cabeça
+  p.ball(20, 13, 7, 7, PORC, { shine: false });
+  // cabelo cacheado
+  for (const [x, y] of [[13, 9], [27, 9], [12, 14], [28, 14], [14, 6], [26, 6], [20, 5]]) p.ball(x, y, 2.6, 2.6, 0x5a3424, { shine: false });
+  p.rect(14, 5, 12, 2, 0x5a3424);
+  p.rect(17, 4, 6, 2, 0xc8304a);
+  // rosto
+  p.ball(17, 13, 1.6, 1.8, 0x3a2a6a, { shine: false });
+  p.ball(23, 13, 1.6, 1.8, 0x3a2a6a, { shine: false });
+  p.set(17, 12, 0xffffff).set(23, 12, 0xffffff);
+  p.set(15, 16, 0xffb0c0).set(25, 16, 0xffb0c0);
+  p.rect(19, 17, 2, 1, 0xc8304a);
+  p.outline();
+  // rachadura
+  p.line(22, 7, 24, 10, 0x6a5a5a).line(24, 10, 22, 13, 0x6a5a5a).line(22, 13, 24, 16, 0x6a5a5a);
+  // caquinhos caídos
+  for (const [x, y] of [[6, 36], [33, 37], [35, 33]]) p.poly([[x, y], [x + 3, y - 1], [x + 1, y + 2]], PORC);
+  return p;
+}
+
+const CREATURES: Record<string, () => PixelCanvas> = { carneirinho, cavaleiro, fada, chuva, dentes, grito, monstro, gato, aranha, poste, sonambulo, areia, caixa, aviao, sombra, boneca };
 
 const spriteCache = new Map<string, PixelCanvas>();
 export function creatureSprite(id: string): PixelCanvas {
@@ -584,5 +691,213 @@ export function layerBackdrop(layer: 'sonho' | 'pesadelo' | 'lucida', seed = 1):
       p.set(cx, cy - 2, 0x0b2a33).set(cx, cy - 1, 0x0b2a33).set(cx + 1, cy, 0x0b2a33).set(cx + 2, cy, 0x0b2a33);
     }
   }
+  return p;
+}
+
+// ------------------------------------------------------------------
+// cenário próprio de cada carta (60×48): cada personagem no seu ambiente
+// ------------------------------------------------------------------
+
+function sky(p: PixelCanvas, stops: Color[], stars: number, seed: number): void {
+  p.vgrad(0, 0, ART_W, ART_H, stops);
+  const r = rng(seed);
+  for (let i = 0; i < stars; i++) p.set(Math.floor(r() * ART_W), Math.floor(r() * 28), r() < 0.6 ? 0xffffff : 0xfff1b0);
+}
+function moon(p: PixelCanvas, x: number, y: number, rad: number, c: Color, bite: Color | null): void {
+  p.glow(x, y, rad * 2.4, c, 0.4);
+  p.ball(x, y, rad, rad, c, { soft: true, shine: false });
+  if (bite !== null) p.ball(x + rad * 0.5, y - rad * 0.3, rad * 0.85, rad * 0.85, bite, { shine: false });
+}
+function hills(p: PixelCanvas, y: number, c: Color, amp: number, seed: number): void {
+  const r = rng(seed);
+  const ph = r() * 6;
+  for (let x = 0; x < ART_W; x++) {
+    const top = Math.round(y + Math.sin(x * 0.11 + ph) * amp + Math.sin(x * 0.23 + ph * 2) * amp * 0.4);
+    for (let yy = top; yy < ART_H; yy++) p.set(x, yy, yy === top ? lighter(c, 0.12) : c);
+  }
+}
+function tiles(p: PixelCanvas, y0: number, y1: number, a: Color, b: Color, size: number): void {
+  for (let y = y0; y < y1; y++) for (let x = 0; x < ART_W; x++) p.set(x, y, x % size === 0 || (y - y0) % size === 0 ? b : a);
+}
+function web(p: PixelCanvas, x: number, y: number, dx: number, dy: number, len: number, c: Color): void {
+  for (let k = 0; k < 4; k++) p.line(x, y, x + dx * len, y + dy * k * (len / 3), c).line(x, y, x + dx * k * (len / 3), y + dy * len, c);
+  for (const t of [0.4, 0.75]) p.line(x + dx * len * t, y, x, y + dy * len * t, c);
+}
+
+const BACKDROPS: Record<string, (p: PixelCanvas) => void> = {
+  // campo noturno com cerca para os carneirinhos pularem
+  carneirinho: (p) => {
+    sky(p, [0x1a2a5a, 0x2a3f7a, 0x4a5aa0, 0x7a86c8], 20, 11);
+    moon(p, 46, 9, 5, 0xfff1c4, null);
+    hills(p, 30, 0x2f5a5a, 3, 3);
+    hills(p, 36, 0x3a7066, 2, 7);
+    for (let x = 2; x < ART_W; x += 7) p.rect(x, 30, 2, 9, 0xc8a070).set(x, 30, 0xe8c090);
+    p.rect(0, 32, ART_W, 1, 0xb08860).rect(0, 36, ART_W, 1, 0xb08860);
+    for (const [x, y, c] of [[8, 42, 0xff9fd0], [20, 44, 0xffe27a], [38, 43, 0xffffff], [52, 45, 0xc8b6ff]] as [number, number, Color][]) p.set(x, y, c).set(x, y + 1, 0x7ab08f);
+  },
+  // forte de travesseiros com bandeirinha
+  cavaleiro: (p) => {
+    sky(p, [0x2a1e5a, 0x3a2a7a, 0x5a44a0, 0x8a70c8], 14, 12);
+    for (const [x, y, w, h, c] of [[6, 18, 14, 24, 0xe6dcff], [40, 18, 14, 24, 0xe6dcff], [16, 24, 28, 18, 0xbfe0ff]] as [number, number, number, number, Color][]) {
+      p.bevel(x, y, w, h, c, 1);
+      for (let i = x + 2; i < x + w - 1; i += 3) p.set(i, y + 2, darker(c, 0.1));
+    }
+    for (const x of [6, 10, 14, 40, 44, 48]) p.rect(x, 15, 3, 3, 0xe6dcff);
+    p.rect(30, 6, 1, 18, 0x8a5a3c);
+    p.poly([[31, 6], [38, 8], [31, 11]], 0x6fb2ff);
+    p.rect(0, 42, ART_W, 6, 0x8a4a5a);
+    for (let x = 0; x < ART_W; x += 4) p.set(x, 43, 0xc87a8a);
+  },
+  // lua em forma de dente, céu rosado e moedinhas brilhando
+  fada: (p) => {
+    sky(p, [0x3a1e5a, 0x6a3a8a, 0xb06aa8, 0xf0a8c8], 16, 13);
+    p.glow(46, 11, 14, 0xffffff, 0.35);
+    p.ball(46, 10, 5, 5, 0xfbf8f0, { shine: false });
+    p.rect(42, 13, 3, 4, 0xfbf8f0).rect(47, 13, 3, 4, 0xfbf8f0);
+    for (const [x, y] of [[10, 12], [18, 6], [26, 16], [52, 26]]) p.star(x, y, 2, 0xfff1b0);
+    hills(p, 38, 0xf4ecff, 2, 5);
+    for (const x of [12, 30, 48]) p.ball(x, 41, 2.2, 1.6, 0xffd25a, { shine: false });
+  },
+  // telhados da cidade com estrelas cadentes
+  chuva: (p) => {
+    sky(p, [0x0e0a2a, 0x1a1648, 0x2a2468, 0x3a3088], 28, 14);
+    for (const [x, y] of [[8, 4], [22, 2], [40, 8], [50, 3]]) {
+      p.line(x, y, x - 6, y - 3, 0xfff1b0);
+      p.star(x, y, 2, 0xffffff);
+    }
+    const roofs: [number, number, number][] = [[0, 30, 14], [14, 26, 12], [26, 32, 14], [40, 24, 10], [50, 28, 12]];
+    for (const [x, y, w] of roofs) {
+      p.rect(x, y, w, ART_H - y, 0x1e1640);
+      p.poly([[x - 1, y], [x + w / 2, y - 5], [x + w + 1, y]], 0x2a1e58);
+      p.rect(x + 3, y + 5, 2, 3, 0xffd27a);
+      if (w > 11) p.rect(x + w - 5, y + 9, 2, 3, 0xffd27a);
+    }
+  },
+  // penteadeira: papel listrado, espelho e toalhinha de renda
+  caixa: (p) => {
+    for (let y = 0; y < ART_H; y++) for (let x = 0; x < ART_W; x++) p.set(x, y, Math.floor(x / 4) % 2 ? 0x5a3a6a : 0x6a4478);
+    p.ball(30, 16, 13, 12, 0xd8a040, { shine: false });
+    p.ball(30, 16, 11, 10, 0x9ad0f0, { shine: false });
+    p.line(23, 10, 28, 20, 0xeaf6ff).line(26, 9, 30, 16, 0xeaf6ff);
+    p.rect(0, 34, ART_W, 14, 0x8a5038);
+    p.rect(0, 34, ART_W, 1, 0xb07050);
+    for (let x = 8; x < 52; x++) if (x % 3 !== 0) p.set(x, 36 + (x % 2), 0xf4ecff);
+  },
+  // céu azul de nuvens e a janela de onde o avião saiu
+  aviao: (p) => {
+    sky(p, [0x2a4a9a, 0x3a64b8, 0x5a88d0, 0x8ab0e8], 6, 15);
+    for (const [x, y, r] of [[10, 12, 6], [18, 10, 5], [44, 20, 7], [52, 18, 5], [30, 34, 8], [40, 36, 6]] as [number, number, number][]) p.ball(x, y, r, r * 0.6, 0xeaf2ff, { soft: true, shine: false });
+    p.rect(0, 40, 16, 8, 0x3a2a58);
+    p.rect(3, 42, 6, 6, 0xffd27a).rect(5, 42, 1, 6, 0x3a2a58);
+  },
+  // banheiro: azulejo, pia e copo de escovas
+  dentes: (p) => {
+    tiles(p, 0, 32, 0x2a4a5a, 0x1e3a48, 6);
+    p.rect(36, 4, 18, 20, 0x1a2a38);
+    p.rect(37, 5, 16, 18, 0x4a7a8a);
+    p.line(39, 7, 43, 15, 0x8ac0c8);
+    p.rect(0, 32, ART_W, 16, 0xd8e0e8);
+    p.rect(0, 32, ART_W, 2, 0xf4f8ff);
+    p.rect(8, 22, 6, 10, 0x8ad8c8).rect(9, 16, 1, 7, 0xff7a9a).rect(12, 17, 1, 6, 0x6aa8ff);
+    p.ball(30, 40, 12, 4, 0xb8c4d0, { shine: false });
+  },
+  // corredor escuro com uma porta entreaberta
+  grito: (p) => {
+    p.vgrad(0, 0, ART_W, ART_H, [0x0a0612, 0x160c22, 0x24123a]);
+    p.rect(22, 6, 18, 36, 0x0e0818);
+    p.rect(24, 8, 4, 34, 0xffd27a);
+    p.poly([[28, 8], [38, 10], [38, 42], [28, 42]], 0x2a1838);
+    for (let y = 42; y < ART_H; y++) p.line(24 - (y - 42) * 2, y, 27 + (y - 42), y, mix(0xffd27a, 0x24123a, (y - 42) / 7));
+    for (const r of [6, 10, 14]) for (let a = -0.8; a < 0.8; a += 0.08) p.set(31 + Math.cos(a) * r, 24 + Math.sin(a) * r, 0x6a4a9a);
+  },
+  // dentro do armário: roupas penduradas e olhos no escuro
+  monstro: (p) => {
+    p.vgrad(0, 0, ART_W, ART_H, [0x120818, 0x1e0e2a, 0x2a1438]);
+    p.rect(0, 5, ART_W, 1, 0x8a8a9a);
+    for (const [x, c] of [[6, 0x4a2a5a], [16, 0x2a3a5a], [44, 0x5a2a3a], [52, 0x3a4a3a]] as [number, Color][]) {
+      p.line(x + 3, 5, x + 3, 8, 0x8a8a9a);
+      p.poly([[x, 9], [x + 7, 9], [x + 8, 30], [x - 1, 30]], c);
+    }
+    for (const [x, y] of [[26, 12], [36, 16], [20, 34]]) p.set(x, y, 0xffd23a).set(x + 3, y, 0xffd23a);
+    p.rect(0, 0, 3, ART_H, 0x5a3a2a).rect(ART_W - 3, 0, 3, ART_H, 0x5a3a2a);
+  },
+  // sótão: vigas, janela redonda e teias nos cantos
+  aranha: (p) => {
+    p.vgrad(0, 0, ART_W, ART_H, [0x1a1020, 0x2a1a30, 0x3a2438]);
+    p.poly([[0, 0], [30, 0], [0, 20]], 0x2a1a20);
+    p.poly([[ART_W, 0], [30, 0], [ART_W, 20]], 0x2a1a20);
+    for (let k = 0; k < 5; k++) p.line(0, 4 + k * 4, 30, 0, 0x4a3028);
+    p.ball(30, 18, 7, 7, 0x3a2a2a, { shine: false });
+    p.ball(30, 18, 5.5, 5.5, 0x6a3a5a, { shine: false });
+    p.ball(30, 18, 3, 3, 0xd84a6a, { shine: false });
+    p.rect(30, 12, 1, 12, 0x3a2a2a).rect(24, 18, 13, 1, 0x3a2a2a);
+    web(p, 0, 0, 1, 1, 14, 0xc8c0d8);
+    web(p, ART_W - 1, 0, -1, 1, 12, 0xc8c0d8);
+    p.rect(0, 40, ART_W, 8, 0x4a3028);
+    for (let x = 0; x < ART_W; x += 9) p.rect(x, 40, 1, 8, 0x2a1a18);
+  },
+  // embaixo da cama: estrado em cima, pantufa perdida
+  sombra: (p) => {
+    p.vgrad(0, 0, ART_W, ART_H, [0x08040e, 0x120a1e, 0x1a1028]);
+    p.rect(0, 0, ART_W, 6, 0x3a2418);
+    for (let x = 0; x < ART_W; x += 8) p.rect(x, 0, 5, 5, 0x5a3a28);
+    for (let y = 34; y < ART_H; y++) for (let x = 0; x < 10; x++) if ((x + y) % 3 === 0) p.set(ART_W - 1 - x, y, 0x3a2a48);
+    p.ball(10, 42, 5, 2.5, 0xff9fb0, { shine: false });
+    p.ball(7, 41, 1.5, 1.5, 0xffc2d8, { shine: false });
+    p.rect(44, 40, 8, 3, 0x6a9ae8).rect(50, 37, 3, 4, 0x6a9ae8);
+    for (const [x, y] of [[22, 20], [40, 14]]) p.set(x, y, 0xffe27a).set(x + 3, y, 0xffe27a);
+  },
+  // prateleira de brinquedos antigos com papel damasco
+  boneca: (p) => {
+    for (let y = 0; y < ART_H; y++) for (let x = 0; x < ART_W; x++) p.set(x, y, (x + y * 2) % 8 === 0 ? 0x5a2a3a : 0x3e1a2a);
+    for (const y of [16, 34]) {
+      p.rect(0, y, ART_W, 3, 0x7a4a30);
+      p.rect(0, y, ART_W, 1, 0xa06a48);
+    }
+    p.rect(6, 8, 6, 8, 0xc84a4a).rect(14, 10, 5, 6, 0x4a8ac8).ball(48, 12, 4, 4, 0xffd25a, { shine: false });
+    p.rect(40, 26, 10, 8, 0x8a6aa8).rect(8, 28, 4, 6, 0xf4e4e0).ball(10, 26, 2, 2, 0xf4e4e0, { shine: false });
+    p.rect(0, 44, ART_W, 4, 0x2a1018);
+  },
+  // floresta torta do País das Maravilhas e a lua sorrindo
+  gato: (p) => {
+    sky(p, [0x0a2a3a, 0x124a5a, 0x1a6a6a, 0x2a8a7a], 12, 17);
+    p.ball(46, 10, 5, 5, 0xfff06a, { soft: true, shine: false });
+    p.rect(43, 11, 7, 1, 0x124a5a);
+    for (const [x, h] of [[6, 30], [16, 24], [50, 28]]) {
+      for (let y = 48 - h; y < ART_H; y++) p.rect(x + Math.round(Math.sin(y * 0.3) * 2), y, 3, 1, 0x1a3030);
+      for (let a = 0; a < Math.PI * 3; a += 0.25) p.set(x + 1 + Math.cos(a) * a * 1.5, 48 - h + Math.sin(a) * a * 1.2, 0x3aa08a);
+    }
+    for (const [x, c] of [[28, 0xff7a9a], [36, 0xffe27a]] as [number, Color][]) {
+      p.rect(x, 40, 2, 4, 0xf4ecff);
+      p.ball(x + 1, 39, 3.5, 2, c, { shine: false });
+    }
+    hills(p, 44, 0x1a4a40, 1, 2);
+  },
+  // escada iluminada pela janela no fim do corredor
+  sonambulo: (p) => {
+    p.vgrad(0, 0, ART_W, ART_H, [0x1a1438, 0x2a2050, 0x3a2c60]);
+    p.rect(40, 4, 12, 16, 0x14102a);
+    p.rect(41, 5, 10, 14, 0x9ab8f0);
+    p.rect(45, 5, 1, 14, 0x14102a).rect(41, 11, 10, 1, 0x14102a);
+    for (let y = 20; y < ART_H; y++) for (let x = 36 - (y - 20); x < 56 + (y - 20) * 0.4; x++) if (bayer(x, y) < 0.3) p.set(x, y, 0x5a5098);
+    for (let k = 0; k < 6; k++) p.rect(0, 28 + k * 3, 26 - k * 4, 3, k % 2 ? 0x6a4430 : 0x7a5038);
+    p.rect(10, 8, 8, 10, 0xb08a50).rect(11, 9, 6, 8, 0x4a6a8a);
+  },
+  // dunas do João Pestana sob uma lua enorme
+  areia: (p) => {
+    sky(p, [0x1a1448, 0x3a2470, 0x7a4a8a, 0xd08a7a], 18, 18);
+    moon(p, 30, 14, 9, 0xfff1c4, null);
+    hills(p, 32, 0xc8945a, 3, 4);
+    hills(p, 38, 0xe0b070, 2, 9);
+    for (const [x, y] of [[10, 22], [50, 18], [20, 8]]) p.star(x, y, 1, 0xfff0b0);
+  },
+};
+
+/** fundo da ilustração: cenário próprio da carta (ou o da camada, se não tiver) */
+export function cardBackdrop(id: string, layer: 'sonho' | 'pesadelo' | 'lucida', seed = 1): PixelCanvas {
+  const fn = BACKDROPS[id];
+  if (!fn) return layerBackdrop(layer, seed);
+  const p = new PixelCanvas(ART_W, ART_H);
+  fn(p);
   return p;
 }

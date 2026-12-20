@@ -1,4 +1,4 @@
-import { RARITY_NAME, renderBack, renderFront, renderMini } from '../pixel/cardRender';
+import { RARITY_NAME, TIER_NAME, renderBack, renderFront, renderMini, tierOf } from '../pixel/cardRender';
 import { SPEED } from '../sim/constants';
 import type { CardDef } from '../sim/types';
 import { h } from './dom';
@@ -37,12 +37,26 @@ export function statRows(c: CardDef): [string, string][] {
     ];
   }
   const t = c.troop!;
+  const power: [string, string] = t.heal
+    ? ['Cura', `${t.heal.amount} / ${t.attackInterval}s`]
+    : t.spawn
+      ? ['Fabrica', `1 a cada ${t.spawn.every}s`]
+      : t.kamikaze
+        ? ['Explosão', String(t.damage)]
+        : ['Dano', `${t.damage} / ${t.attackInterval}s`];
+  const reach: [string, string] = t.heal
+    ? ['Raio', `${t.heal.radius} casas`]
+    : t.spawn
+      ? ['Solta', 'Soldadinho']
+      : t.taunt
+        ? ['Provoca', `${t.taunt} casas`]
+        : ['Alcance', t.range > 1.5 ? `${t.range} casas` : 'Corpo a corpo'];
   return [
     ['Custo', `${c.cost} Sono`],
     ['Vida', t.count > 1 ? `${t.hp} ×${t.count}` : String(t.hp)],
-    ['Dano', `${t.damage} / ${t.attackInterval}s`],
+    power,
     t.speed === 0 ? ['Duração', `${t.lifetime ?? 0} s`] : ['Velocidade', speedName(t.speed)],
-    ['Alcance', t.range > 1.5 ? `${t.range} casas` : 'Corpo a corpo'],
+    reach,
   ];
 }
 
@@ -51,11 +65,14 @@ export interface PixelCardOptions {
   total?: number;
   /** liga inclinar com o dedo e virar com toque */
   interactive?: boolean;
+  /** nível da carta (muda moldura e forma) */
+  level?: number;
 }
 
 export function pixelCard(card: CardDef, opts: PixelCardOptions = {}): HTMLElement {
   const front = h('div', 'pc-face pc-front');
-  const fc = renderFront(card, (opts.number ?? 1) + 3);
+  const tier = tierOf(opts.level ?? card.level ?? 1);
+  const fc = renderFront(card, (opts.number ?? 1) + 3, tier);
   fc.className = 'pc-canvas';
   const long = card.name.length > 14 ? ' long' : '';
   front.append(
@@ -64,8 +81,8 @@ export function pixelCard(card: CardDef, opts: PixelCardOptions = {}): HTMLEleme
     place(h('div', 'pc-cost outline-px', String(card.cost)), 1, 1, 14, 14),
     place(h('div', 'pc-type', `${layerName(card)} · ${kindName(card)}`), 5, 66, 62, 8),
     place(h('div', 'pc-stat outline-px', card.troop ? String(card.troop.hp * card.troop.count) : `${card.spell!.radius}`), 17, 76, 17, 13),
-    place(h('div', 'pc-stat outline-px', String(card.troop?.damage ?? card.spell?.damage ?? 0)), 48, 76, 17, 13),
-    h('div', `pc-shine ${card.rarity}`),
+    place(h('div', 'pc-stat outline-px', card.troop?.heal ? `+${card.troop.heal.amount}` : card.troop?.spawn ? `${card.troop.spawn.every}s` : String(card.troop?.damage ?? card.spell?.damage ?? 0)), 48, 76, 17, 13),
+    h('div', `pc-shine ${card.rarity} t${tier}`),
   );
 
   const back = h('div', 'pc-face pc-back');
@@ -97,13 +114,14 @@ export function pixelCard(card: CardDef, opts: PixelCardOptions = {}): HTMLEleme
 }
 
 /** carta compacta da mão (arte grande + custo). Tamanho: 44×58 × --m */
-export function pixelMini(card: CardDef): HTMLElement {
-  const c = renderMini(card);
+export function pixelMini(card: CardDef, level = card.level ?? 1): HTMLElement {
+  const tier = tierOf(level);
+  const c = renderMini(card, tier);
   c.className = 'pm-canvas';
   const cost = h('div', 'pm-cost outline-px', String(card.cost));
   const value = card.troop ? card.troop.hp * card.troop.count : (card.spell?.damage ?? 0);
   const hp = h('div', 'pm-hp outline-px', String(value));
-  return h('div', `pmini ${card.rarity} ${card.layer}`, [c, cost, hp]);
+  return h('div', `pmini ${card.rarity} ${card.layer} t${tier}`, [c, cost, hp]);
 }
 
 /** inclina acompanhando o dedo/mouse e vira com um toque */
@@ -153,6 +171,8 @@ function makeInteractive(el: HTMLElement): void {
 }
 
 /** ficha da carta: o que ela faz, como usar e os números (usada na partida e nos decks) */
+export { TIER_NAME };
+
 export function cardInfo(card: CardDef, layer?: 'sonho' | 'pesadelo', level = 1): HTMLElement {
   const mul = 1 + (level - 1) * 0.08;
   const rows = statRows(card).map(([k, v]) => {
@@ -163,7 +183,21 @@ export function cardInfo(card: CardDef, layer?: 'sonho' | 'pesadelo', level = 1)
   const t = card.troop;
   const target = card.spell
     ? 'Solte em qualquer lugar do campo'
-    : t?.lampOnly
+    : t?.heal
+      ? 'Não ataca: solte atrás das suas tropas'
+      : t?.spawn
+        ? 'Fica parada fabricando reforços'
+        : t?.taunt
+          ? 'Puxa os ataques: solte na frente das tropas frágeis'
+          : t?.stealEnergy
+            ? 'Quanto mais ela bate, menos Sono o adversário tem'
+            : t?.deathSplit
+              ? 'Ao quebrar, vira 3 caquinhos'
+              : t?.webTrap
+                ? 'As teias ficam no chão por alguns segundos'
+                : card.abilities?.includes('deployAnywhere')
+                  ? 'Pode ser solto até no campo inimigo'
+                  : t?.lampOnly
       ? 'Ignora tropas e vai direto na Lamparina'
       : t?.speed === 0
         ? 'Fica parada defendendo onde você soltar'

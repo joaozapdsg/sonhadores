@@ -107,6 +107,29 @@ export class BattleCanvas {
     drawAmbient(g, b.layer, t);
     if (drag) this.drawZones(drag);
 
+    // teias da Aranha no chão
+    for (const z of b.zones) {
+      const p = this.toNative(z.x, z.y);
+      const r = z.radius * T;
+      const a = Math.min(1, z.ttl / 1.2) * 0.85;
+      g.globalAlpha = a;
+      g.strokeStyle = '#e8e4f4';
+      g.lineWidth = 1;
+      for (let k = 0; k < 6; k++) {
+        const ang = (k / 6) * Math.PI * 2 + 0.3;
+        g.beginPath();
+        g.moveTo(Math.round(p.x), Math.round(p.y));
+        g.lineTo(Math.round(p.x + Math.cos(ang) * r), Math.round(p.y + Math.sin(ang) * r * 0.7));
+        g.stroke();
+      }
+      for (const rr of [0.4, 0.75, 1]) {
+        g.beginPath();
+        g.ellipse(Math.round(p.x) + 0.5, Math.round(p.y) + 0.5, r * rr, r * rr * 0.7, 0, 0, Math.PI * 2);
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+    }
+
     const drawables: { y: number; fn: () => void }[] = [];
 
     for (const l of b.lamps) {
@@ -230,6 +253,18 @@ export class BattleCanvas {
       return;
     }
 
+    if (u.troop.taunt) {
+      // escudo de provocação pulsando no chão
+      const pr = u.troop.taunt * T * (0.92 + Math.sin(t * 3) * 0.05);
+      g.strokeStyle = hex(TEAM[u.side].light);
+      g.globalAlpha = 0.35;
+      g.setLineDash([3, 3]);
+      g.beginPath();
+      g.ellipse(Math.round(p.x) + 0.5, Math.round(p.y) + 0.5, pr, pr * 0.7, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.setLineDash([]);
+      g.globalAlpha = 1;
+    }
     if (u.hidden) g.globalAlpha = 0.4 + Math.sin(t * 6) * 0.1;
     g.drawImage(tr.flashT > 0 ? flashOf(img) : img, x, y);
     g.globalAlpha = 1;
@@ -323,6 +358,46 @@ export class BattleCanvas {
         drawCast(g, e.cardId ?? '', p, this.toNative(e.x2, e.y2), 1 - a, e.radius * T, e.color, t);
       } else if (e.kind === 'spell') {
         drawImpact(g, e.cardId ?? '', p, 1 - a, e.radius * T, e.color, t, this.battle.layer === 'pesadelo');
+      } else if (e.kind === 'heal') {
+        // anel verde abrindo + cruzinhas subindo
+        const k = 1 - a;
+        g.strokeStyle = '#7dffb0';
+        g.globalAlpha = a * 0.8;
+        g.beginPath();
+        g.ellipse(p.x, p.y, e.radius * T * k, e.radius * T * k * 0.7, 0, 0, Math.PI * 2);
+        g.stroke();
+        g.globalAlpha = a;
+        for (let i = 0; i < 5; i++) {
+          const ang = (i / 5) * Math.PI * 2 + e.x;
+          const cx = Math.round(p.x + Math.cos(ang) * e.radius * T * 0.6);
+          const cy = Math.round(p.y + Math.sin(ang) * e.radius * T * 0.4 - k * 10);
+          g.fillStyle = '#7dffb0';
+          g.fillRect(cx - 1, cy, 3, 1);
+          g.fillRect(cx, cy - 1, 1, 3);
+        }
+        g.globalAlpha = 1;
+      } else if (e.kind === 'steal' && e.x2 !== undefined && e.y2 !== undefined) {
+        // um "Z" de Sono voando do alvo até a Sombra
+        const q = this.toNative(e.x2, e.y2);
+        const k = 1 - a;
+        const x = Math.round(p.x + (q.x - p.x) * k);
+        const y = Math.round(p.y + (q.y - p.y) * k - Math.sin(k * Math.PI) * 8 - 6);
+        g.fillStyle = '#c8b6ff';
+        g.fillRect(x - 1, y - 2, 3, 1);
+        g.fillRect(x, y - 1, 1, 1);
+        g.fillRect(x - 1, y, 3, 1);
+        g.fillStyle = '#ffffff';
+        g.fillRect(x, y - 2, 1, 1);
+      } else if (e.kind === 'pop') {
+        const k = 1 - a;
+        g.fillStyle = hex(e.color);
+        g.globalAlpha = a;
+        for (let i = 0; i < 7; i++) {
+          const ang = (i / 7) * Math.PI * 2;
+          const r = 2 + k * e.radius * T;
+          g.fillRect(Math.round(p.x + Math.cos(ang) * r) - 1, Math.round(p.y - 3 + Math.sin(ang) * r * 0.6 - k * 3) - 1, 2, 2);
+        }
+        g.globalAlpha = 1;
       } else if (e.kind === 'zzz' || e.kind === 'web') {
         // desenhados junto com a tropa
       } else {

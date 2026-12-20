@@ -1,6 +1,7 @@
 // Valores iniciais do GDD (seção 3). Todos a ajustar em playtest.
 
-export const BOARD_W = 9;
+/** colunas do campo (era 9; 11 dá espaço para atacar pelos lados sem embolar) */
+export const BOARD_W = 11;
 export const BOARD_H = 16;
 export const MID = BOARD_H / 2;
 
@@ -12,7 +13,7 @@ export const KO_BONUS = 1000;
 
 export const ENERGY_MAX = 10;
 export const ENERGY_START = 7;
-export const ENERGY_REGEN = 1 / 2;
+export const ENERGY_REGEN = 1 / 2.4;
 
 export const LAMP_HP = 3000;
 export const LAMP_RADIUS = 1.1;
@@ -21,7 +22,8 @@ export const LAMP_DAMAGE = 70;
 export const LAMP_INTERVAL = 1;
 export const LAMP_Y = { player: BOARD_H - 2, enemy: 2 } as const;
 
-export const AGGRO_RANGE = 5;
+/** distância em que uma tropa se distrai com um inimigo (menor = as colunas não se misturam tanto) */
+export const AGGRO_RANGE = 3.6;
 export const DEPLOY_TIME = 1;
 export const SPELL_LAMP_FACTOR = 0.4;
 /** tempo de voo do feitiço arremessado até cair no alvo */

@@ -105,7 +105,9 @@ export class Bot {
       .sort((a, b) => b.card.cost - a.card.cost);
     if (troops.length === 0) return null;
     const back = this.side === 'enemy' ? -2.5 : 2.5;
-    return { handIndex: troops[0].i, x: clamp(lead.x, 0.5, BOARD_W - 0.5), y: this.ownY(lead.y + back) };
+    // defende ao lado do atacante (não em cima dele), puxando para fora do meio
+    const side = lead.x < BOARD_W / 2 ? 1 : -1;
+    return { handIndex: troops[0].i, x: clamp(lead.x + side * (1 + this.rand()), 0.5, BOARD_W - 0.5), y: this.ownY(lead.y + back) };
   }
 
   private attack(): Action | null {

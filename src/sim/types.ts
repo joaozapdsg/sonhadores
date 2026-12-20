@@ -31,6 +31,18 @@ export interface TroopStats {
   slowOnHit?: { mul: number; dur: number };
   /** vida recuperada por segundo */
   regen?: number;
+  /** provocar: inimigos a até N casas são obrigados a atacar esta tropa */
+  taunt?: number;
+  /** curar (em vez de atacar): cura aliados no raio a cada attackInterval */
+  heal?: { amount: number; radius: number };
+  /** fabricar: solta uma tropa (ficha) a cada N segundos */
+  spawn?: { cardId: string; every: number };
+  /** ao morrer, quebra em N fichas */
+  deathSplit?: { cardId: string; count: number };
+  /** cada golpe tira N de Sono do adversário (e devolve metade para quem bate) */
+  stealEnergy?: number;
+  /** deixa teias no chão enquanto anda */
+  webTrap?: { every: number; radius: number; dur: number; mul: number };
 }
 
 export interface SpellStats {
@@ -65,6 +77,8 @@ export interface CardDef {
   spell?: SpellStats;
   abilities?: Ability[];
   layerMods?: Partial<Record<Layer, LayerMod>>;
+  /** nível da carta do jogador (muda o visual: moldura e forma) */
+  level?: number;
 }
 
 export interface ArenaDef {
@@ -98,6 +112,8 @@ export interface Unit {
   slowMul: number;
   sleepT: number;
   age: number;
+  /** relógio da habilidade (fabricar, teias) */
+  tick: number;
 }
 
 export interface Lamp {
@@ -112,7 +128,7 @@ export interface Lamp {
   cooldown: number;
 }
 
-export type EffectKind = 'cast' | 'spell' | 'shot' | 'boom' | 'blink' | 'web' | 'zzz';
+export type EffectKind = 'cast' | 'spell' | 'shot' | 'boom' | 'blink' | 'web' | 'zzz' | 'heal' | 'steal' | 'pop';
 
 export interface Effect {
   kind: EffectKind;
@@ -130,3 +146,14 @@ export interface Effect {
 }
 
 export type Winner = Side | 'draw';
+
+/** área no chão que deixa os inimigos lentos (teias da Aranha) */
+export interface Zone {
+  side: Side;
+  x: number;
+  y: number;
+  radius: number;
+  ttl: number;
+  maxTtl: number;
+  mul: number;
+}

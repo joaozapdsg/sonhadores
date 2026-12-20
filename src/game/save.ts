@@ -76,8 +76,8 @@ function defaults(): SaveData {
     dust: 200,
     cards,
     decks: {
-      sonho: ['carneirinho', 'cavaleiro', 'fada', 'chuva', 'gato', 'areia'],
-      pesadelo: ['dentes', 'grito', 'monstro', 'aranha', 'poste', 'sonambulo'],
+      sonho: ['carneirinho', 'cavaleiro', 'fada', 'chuva', 'aviao', 'gato'],
+      pesadelo: ['dentes', 'grito', 'monstro', 'aranha', 'sombra', 'sonambulo'],
     },
     pillows: [{ kind: 'fronha', readyAt: null }, null, null, null],
     bomDia: { last: '', streak: 0 },
@@ -98,6 +98,9 @@ export function loadSave(): SaveData {
       for (const c of ALL_CARDS) if (!s.cards[c.id]) s.cards[c.id] = { level: 1, copies: 0 };
       if (s.daily.date !== today()) s.daily = freshDaily();
       s.look = { ...DEFAULT_LOOK, ...s.look };
+      // cartas que saíram do jogo: o deck volta para o inicial
+      const known = new Set(ALL_CARDS.map((c) => c.id));
+      for (const l of ['sonho', 'pesadelo'] as const) if (!s.decks[l] || s.decks[l].some((id) => !known.has(id))) s.decks[l] = [...base.decks[l]];
       return s;
     }
     const old = localStorage.getItem(OLD_KEY);

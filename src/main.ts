@@ -41,6 +41,16 @@ function play(arenaId: number, demo = false): void {
 // Atalhos de desenvolvimento: ?arena=2 abre a partida direto; ?demo põe um bot jogando por você;
 // ?tab=loja|cartas|jogar|missoes|perfil abre o menu numa aba; ?novo mostra de novo a criação de perfil.
 const params = new URLSearchParams(window.location.search);
+// ?rico (versão de teste): +20.000 Poeira, +2.000 Gemas e cópias para upar tudo até o máximo
+if (params.has('rico')) {
+  const s = loadSave();
+  s.dust += 20000;
+  s.gems += 2000;
+  for (const id of Object.keys(s.cards)) s.cards[id].copies += 100;
+  writeSave(s);
+  params.delete('rico');
+  history.replaceState(null, '', `${location.pathname}${params.toString() ? `?${params}` : ''}`);
+}
 const first = loadSave();
 if (params.has('sprites')) showSpriteSheet(root);
 else if (params.has('arena')) play(Number(params.get('arena')) || 1, params.has('demo'));

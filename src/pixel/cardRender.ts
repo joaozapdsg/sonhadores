@@ -1,6 +1,6 @@
 import type { CardDef, Rarity } from '../sim/types';
 import { INK, PixelCanvas, bayer, darker, lighter, mix, type Color } from './pixel';
-import { ART_H, ART_W, SPRITE, creatureSprite, layerBackdrop } from './sprites';
+import { ART_H, ART_W, SPRITE, cardBackdrop, creatureSprite } from './sprites';
 
 // Carta em resolução nativa: 72×100 px. O texto entra por cima em HTML (fonte pixel).
 export const CARD_W = 72;
@@ -23,6 +23,62 @@ export const LAYER_ACCENT: Record<CardDef['layer'], Color> = {
 };
 
 const SONO = 0x6f8cff;
+
+// ---------------- evolução: o visual muda com o nível ----------------
+/** patamar visual: 0 comum (Nv 1-2), 1 prata (3), 2 ouro (4), 3 estrelada (5, topo em arco), 4 nuvem (6, bordas recortadas) */
+export const tierOf = (level = 1): number => (level >= 6 ? 4 : level >= 5 ? 3 : level >= 4 ? 2 : level >= 3 ? 1 : 0);
+export const TIER_NAME = ['Comum', 'Prata Bordada', 'Ouro', 'Estrelada', 'Nuvem'];
+const TIER_METAL: (Color | null)[] = [null, 0xc8d4ec, 0xffc23a, 0xffcf5a, 0xeee6ff];
+const metalOf = (card: CardDef, tier: number): Color => TIER_METAL[tier] ?? RARITY_METAL[card.rarity];
+
+/** recorta a silhueta da carta (arco ou nuvem) e refaz a borda de metal em volta */
+function shape(p: PixelCanvas, tier: number, metal: Color, archY: number): void {
+  if (tier < 3) return;
+  const W = p.w;
+  const H = p.h;
+  const inside = (x: number, y: number): boolean => {
+    if (x < 1 || y < 1 || x > W - 2 || y > H - 2) return false;
+    if (tier === 3) {
+      if (y >= archY) return !((x < 3 || x > W - 4) && y > H - 4 && Math.min(x, W - 1 - x) + (H - 1 - y) < 3);
+      const nx = (x + 0.5 - W / 2) / (W / 2 - 1);
+      const ny = (y + 0.5 - archY) / (archY - 0.5);
+      return nx * nx + ny * ny <= 1;
+    }
+    // nuvem: retângulo + calombos em todas as bordas
+    if (x >= 3 && x <= W - 4 && y >= 3 && y <= H - 4) return true;
+    const step = 9;
+    for (let c = 4; c < Math.max(W, H); c += step) {
+      for (const [bx, by] of [[c, 3.5], [c, H - 4.5], [3.5, c], [W - 4.5, c]]) if (Math.hypot(x + 0.5 - bx, y + 0.5 - by) <= 3.4) return true;
+    }
+    return false;
+  };
+  const mask = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) mask[y * W + x] = inside(x, y) ? 1 : 0;
+  const at = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && mask[y * W + x] === 1;
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      if (!at(x, y)) {
+        p.set(x, y, null);
+        continue;
+      }
+      const edge1 = !at(x - 1, y) || !at(x + 1, y) || !at(x, y - 1) || !at(x, y + 1);
+      const edge2 = !edge1 && (!at(x - 2, y) || !at(x + 2, y) || !at(x, y - 2) || !at(x, y + 2) || !at(x - 1, y - 1) || !at(x + 1, y - 1));
+      if (edge1) p.set(x, y, y < H / 2 ? lighter(metal, 0.22) : metal);
+      else if (edge2) p.set(x, y, darker(metal, 0.18));
+    }
+  p.outline(INK);
+}
+
+/** brilho holográfico na janela da ilustração (estrelada e nuvem) */
+function holo(p: PixelCanvas, x0: number, y0: number, w: number, h: number): void {
+  const bands = [0xff9fd0, 0xffe27a, 0x9affc8, 0x9ad8ff, 0xc8a8ff];
+  for (let y = y0; y < y0 + h; y++)
+    for (let x = x0; x < x0 + w; x++) {
+      const v = (x + y * 0.6) / 7;
+      const c = bands[Math.floor(v) % bands.length];
+      if (bayer(x, y) < 0.3) p.set(x, y, mix(p.get(x, y) ?? INK, c, 0.28));
+    }
+}
 
 function gem(p: PixelCanvas, cx: number, cy: number, r: number, c: Color): void {
   p.poly([[cx, cy - r], [cx + r, cy], [cx, cy + r], [cx - r, cy]], c);
@@ -73,8 +129,8 @@ function emblem(p: PixelCanvas, cx: number, cy: number, layer: CardDef['layer'],
 }
 
 /** moldura comum à frente e ao verso */
-function frame(p: PixelCanvas, card: CardDef): Color {
-  const metal = RARITY_METAL[card.rarity];
+function frame(p: PixelCanvas, card: CardDef, tier = 0): Color {
+  const metal = metalOf(card, tier);
   const accent = LAYER_ACCENT[card.layer];
   const hi = lighter(metal, 0.2);
   const lo = darker(metal, 0.22);
@@ -115,6 +171,14 @@ function frame(p: PixelCanvas, card: CardDef): Color {
     p.set(x + sx * 6, y, 0xffffff);
     p.set(x, y + sy * 6, 0xffffff);
   }
+  // prata bordada: costura tracejada por dentro da moldura
+  if (tier >= 1) {
+    const st = tier === 1 ? 0xffffff : lighter(metal, 0.35);
+    for (let x = 4; x < CARD_W - 4; x++) if (x % 3 === 0) p.set(x, 3, st).set(x, CARD_H - 4, st);
+    for (let y = 4; y < CARD_H - 4; y++) if (y % 3 === 0) p.set(3, y, st).set(CARD_W - 4, y, st);
+  }
+  // estrelinhas no painel a partir da estrelada
+  if (tier >= 3) for (const [x, y] of [[8, 70], [64, 70], [10, 96], [62, 96], [36, 74]]) p.star(x, y, 1, 0xfff1b0);
   if (card.rarity === 'lendaria' || card.rarity === 'epica') {
     for (const x of [14, 22, 50, 58]) {
       p.rect(x, 0, 1, 2, hi);
@@ -133,9 +197,9 @@ function ribbon(p: PixelCanvas, y: number, h: number, c: Color): void {
   p.frameRect(4, y, CARD_W - 8, h, INK);
 }
 
-export function renderFront(card: CardDef, seed = 1): HTMLCanvasElement {
+export function renderFront(card: CardDef, seed = 1, tier = 0): HTMLCanvasElement {
   const p = new PixelCanvas(CARD_W, CARD_H);
-  const metal = frame(p, card);
+  const metal = frame(p, card, tier);
   const accent = LAYER_ACCENT[card.layer];
 
   // placa do nome (começa depois da gema de custo)
@@ -146,7 +210,7 @@ export function renderFront(card: CardDef, seed = 1): HTMLCanvasElement {
   p.rect(4, 15, 64, 52, INK);
   p.frameRect(4, 15, 64, 52, darker(metal, 0.1));
   p.frameRect(5, 16, 62, 50, INK);
-  const bg = layerBackdrop(card.layer, seed);
+  const bg = cardBackdrop(card.id, card.layer, seed);
   p.blit(bg, 6, 17);
   // raios de luz nas épicas e lendárias
   if (card.rarity === 'epica' || card.rarity === 'lendaria') {
@@ -155,6 +219,7 @@ export function renderFront(card: CardDef, seed = 1): HTMLCanvasElement {
       if (band < 3 && bayer(x, y) < 0.35) p.set(x, y, mix(p.get(x, y) ?? INK, 0xffffff, 0.25));
     }
   }
+  if (tier >= 3) holo(p, 6, 17, 60, 48);
   p.groundShadow(36, 61, 13, 2.5, 0.5);
   const sprite = creatureSprite(card.id);
   p.blit(sprite, 6 + Math.floor((ART_W - SPRITE) / 2), 17 + ART_H - SPRITE - 2);
@@ -163,9 +228,6 @@ export function renderFront(card: CardDef, seed = 1): HTMLCanvasElement {
     const d = Math.min(x - 6, 65 - x, y - 17, 64 - y);
     if (d < 3 && bayer(x, y) < (3 - d) / 4) p.set(x, y, mix(p.get(x, y) ?? INK, INK, 0.5));
   }
-
-  // brasão no topo
-  emblem(p, 36, 2, card.layer, lighter(metal, 0.05));
 
   // faixa do tipo
   ribbon(p, 66, 8, accent);
@@ -190,7 +252,9 @@ export function renderFront(card: CardDef, seed = 1): HTMLCanvasElement {
   const start = 36 - (n * 6 - 2) / 2;
   for (let i = 0; i < n; i++) gem(p, start + i * 6 + 2, 93, 2, lighter(metal, 0.05));
 
-  // gema de custo no canto
+  // forma da carta (arco ou nuvem); brasão e gema ficam por cima, como medalhas
+  shape(p, tier, metal, 24);
+  emblem(p, 36, 2, card.layer, lighter(metal, 0.05));
   p.ellipse(8, 8, 8, 8, INK);
   gem(p, 8, 8, 7, SONO);
   return p.toCanvas();
@@ -207,7 +271,7 @@ export function renderBack(card: CardDef): HTMLCanvasElement {
 
   // retrato pequeno
   p.rect(26, 16, 20, 20, INK);
-  const bg = layerBackdrop(card.layer, 3);
+  const bg = cardBackdrop(card.id, card.layer, 3);
   for (let y = 0; y < 18; y++) for (let x = 0; x < 18; x++) p.set(27 + x, 17 + y, bg.get(21 + x, 20 + y));
   const s = creatureSprite(card.id);
   for (let y = 0; y < 18; y++) for (let x = 0; x < 18; x++) {
@@ -229,24 +293,31 @@ export function renderBack(card: CardDef): HTMLCanvasElement {
 /** carta compacta para a mão durante a partida: 44×58, arte grande + custo */
 export const MINI_W = 44;
 export const MINI_H = 58;
-export function renderMini(card: CardDef): HTMLCanvasElement {
+export function renderMini(card: CardDef, tier = 0): HTMLCanvasElement {
   const p = new PixelCanvas(MINI_W, MINI_H);
-  const metal = RARITY_METAL[card.rarity];
+  const metal = metalOf(card, tier);
   const accent = LAYER_ACCENT[card.layer];
   p.rect(0, 0, MINI_W, MINI_H, INK);
   p.bevel(1, 1, MINI_W - 2, MINI_H - 2, metal, 1);
   p.rect(2, 2, MINI_W - 4, MINI_H - 4, INK);
   // arte: recorte do cenário + criatura
-  const bg = layerBackdrop(card.layer, 2);
+  const bg = cardBackdrop(card.id, card.layer, 2);
   for (let y = 0; y < 44; y++) for (let x = 0; x < 40; x++) p.set(3 + x, 3 + y, bg.get(10 + x, 4 + y));
+  if (tier >= 3) holo(p, 3, 3, 38, 44);
   p.groundShadow(23, 44, 11, 2, 0.45);
   p.blit(creatureSprite(card.id), 3, 5);
+  if (tier >= 1) {
+    const st = tier === 1 ? 0xffffff : lighter(metal, 0.35);
+    for (let x = 3; x < MINI_W - 3; x++) if (x % 3 === 0) p.set(x, 1, st).set(x, MINI_H - 2, st);
+    for (let y = 3; y < MINI_H - 3; y++) if (y % 3 === 0) p.set(1, y, st).set(MINI_W - 2, y, st);
+  }
   // plaquinha de vida (tropas) ou dano (feitiços)
   p.bevel(3, 47, 38, 8, mix(INK, accent, 0.5), 1);
   p.frameRect(3, 47, 38, 8, INK);
   p.rect(3, 47, 38, 1, accent);
   if (card.troop) heart(p, 6, 48);
   else burst(p, 6, 47);
+  shape(p, tier, metal, 15);
   // gema de custo
   p.ellipse(7, 7, 7, 7, INK);
   gem(p, 7, 7, 6, SONO);

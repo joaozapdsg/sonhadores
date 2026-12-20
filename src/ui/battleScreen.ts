@@ -136,6 +136,7 @@ export function startBattle(
   pile.addEventListener('click', () => showInfo('next'));
   const floating = h('div', 'b-floating');
   stage.appendChild(info);
+  stage.dataset.layer = battle.layer;
   const screen = h('div', 'screen battle', [top, stage, hand, toast, floating, quit]);
   root.replaceChildren(screen);
 
@@ -144,7 +145,8 @@ export function startBattle(
   function layout(): void {
     const w = stage.clientWidth;
     const hgt = stage.clientHeight;
-    const s = Math.min(w / NW, hgt / NH);
+    // pode cortar até 8 px de enfeite de cada lado para o campo ficar maior
+    const s = Math.min(hgt / NH, w / (NW - 16));
     // ocupa o espaço todo (em telas de alta densidade a diferença de nitidez some)
     scale = s;
     view.canvas.style.width = `${NW * scale}px`;
@@ -349,6 +351,7 @@ export function startBattle(
     bot = new Bot(battle, 'enemy', DIFFICULTIES.desperto);
     demoBot = demo ? new Bot(battle, 'player', DIFFICULTIES.desperto) : null;
     view.setBattle(battle);
+    stage.dataset.layer = battle.layer;
     stage.classList.add('wing-swap');
     window.setTimeout(() => {
       drawWings(true);

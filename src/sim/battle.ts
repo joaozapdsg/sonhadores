@@ -21,7 +21,8 @@ import {
   SPELL_LAMP_FACTOR,
   SPELL_TRAVEL,
 } from './constants';
-import type { Ability, CardDef, Effect, Lamp, Layer, Side, SpellStats, TroopStats, Unit, Winner } from './types';
+import { TOKENS } from '../data/cards';
+import type { Ability, CardDef, Effect, Lamp, Layer, Side, SpellStats, TroopStats, Unit, Winner, Zone } from './types';
 
 export interface SideState {
   energy: number;
@@ -73,6 +74,8 @@ export class Battle {
   units: Unit[] = [];
   lamps: Lamp[] = [];
   effects: Effect[] = [];
+  /** teias no chão */
+  zones: Zone[] = [];
   sides: Record<Side, SideState>;
 
   private nextId = 1;
@@ -132,6 +135,7 @@ export class Battle {
       const ok = side === 'player' ? y >= MID + 0.5 : y <= MID - 0.5;
       if (!ok) return 'Solte no seu lado do campo';
     }
+    if (r.troop && r.abilities.includes('deployAnywhere') && dist({ x, y }, this.lampOf(opponent(side))) < 3.5) return 'Perto demais da Lamparina';
     return null;
   }
 
@@ -161,8 +165,19 @@ export class Battle {
     for (const s of Object.values(this.sides)) s.energy = Math.min(ENERGY_MAX, s.energy + regen);
 
     this.updateSpells(dt);
+    this.updateZones(dt);
     this.updateUnits(dt);
     this.updateLamps(dt);
+    // quem quebra em pedaços
+    for (const u of this.units) {
+      const ds = u.troop.deathSplit;
+      if (u.hp > 0 || !ds) continue;
+      const tok = TOKENS[ds.cardId];
+      if (tok?.troop) {
+        this.spawn(u.side, tok, { ...tok.troop, count: ds.count }, [], u.x, u.y, 0.25);
+        this.effects.push({ kind: 'pop', layer: this.layer, x: u.x, y: u.y, radius: 0.9, ttl: 0.45, maxTtl: 0.45, color: u.card.color });
+      }
+    }
     this.units = this.units.filter((u) => u.hp > 0);
 
     for (const e of this.effects) e.ttl -= dt;
@@ -182,10 +197,10 @@ export class Battle {
     return { energy: ENERGY_START, hand: cards.slice(0, HAND_SIZE), queue: cards.slice(HAND_SIZE) };
   }
 
-  private spawn(side: Side, card: CardDef, t: TroopStats, abilities: Ability[], x: number, y: number): void {
+  private spawn(side: Side, card: CardDef, t: TroopStats, abilities: Ability[], x: number, y: number, deploy = DEPLOY_TIME): void {
     for (let k = 0; k < t.count; k++) {
       const ang = (Math.PI * 2 * k) / t.count;
-      const r = t.count > 1 ? 0.6 : 0;
+      const r = t.count > 1 ? 0.55 + t.count * 0.12 : 0;
       this.units.push({
         kind: 'unit',
         id: this.nextId++,
@@ -200,7 +215,7 @@ export class Battle {
         maxHp: t.hp,
         radius: t.radius,
         flying: t.flying,
-        deploy: DEPLOY_TIME,
+        deploy,
         cooldown: 0,
         blinked: false,
         hidden: abilities.includes('stealth'),
@@ -208,6 +223,7 @@ export class Battle {
         slowMul: 1,
         sleepT: 0,
         age: 0,
+        tick: 0,
       });
     }
   }
@@ -219,6 +235,16 @@ export class Battle {
   private nearestEnemyUnit(u: Unit, range: number): Unit | null {
     let best: Unit | null = null;
     let bestD = Infinity;
+    // provocar: um inimigo com provocação por perto vira o alvo obrigatório
+    for (const e of this.units) {
+      if (e.side === u.side || !e.troop.taunt || !this.targetable(e, u.troop)) continue;
+      const d = dist(u, e) - u.radius - e.radius;
+      if (d <= Math.min(e.troop.taunt, range) && d < bestD) {
+        best = e;
+        bestD = d;
+      }
+    }
+    if (best) return best;
     for (const e of this.units) {
       if (e.side === u.side || !this.targetable(e, u.troop)) continue;
       const d = dist(u, e) - u.radius - e.radius;
@@ -251,6 +277,27 @@ export class Battle {
         continue;
       }
 
+      if (t.spawn) {
+        u.tick += dt;
+        const tok = TOKENS[t.spawn.cardId];
+        if (u.tick >= t.spawn.every && tok?.troop) {
+          u.tick -= t.spawn.every;
+          this.spawn(u.side, tok, tok.troop, [], u.x, clamp(u.y + forward(u.side) * 0.9, 0.3, BOARD_H - 0.3), 0.35);
+          this.effects.push({ kind: 'pop', layer: this.layer, x: u.x, y: u.y + forward(u.side) * 0.9, radius: 0.5, ttl: 0.35, maxTtl: 0.35, color: tok.color });
+        }
+      }
+      if (t.webTrap) {
+        u.tick += dt;
+        if (u.tick >= t.webTrap.every) {
+          u.tick = 0;
+          this.zones.push({ side: u.side, x: u.x, y: u.y, radius: t.webTrap.radius, ttl: t.webTrap.dur, maxTtl: t.webTrap.dur, mul: t.webTrap.mul });
+        }
+      }
+      if (t.heal) {
+        this.healer(u, dt);
+        continue;
+      }
+
       const lamp = this.lampOf(opponent(u.side));
       let target: Target | null = t.lampOnly ? null : this.nearestEnemyUnit(u, t.speed === 0 ? t.range : AGGRO_RANGE);
       if (!target && lamp.hp > 0) target = lamp;
@@ -260,10 +307,57 @@ export class Battle {
       if (gap <= t.range) {
         if (u.cooldown <= 0) this.attack(u, target);
       } else if (t.speed > 0) {
-        this.moveToward(u, target, t.speed * u.slowMul * dt);
+        if (target.kind === 'unit' && gap < 2.5) {
+          // cerca o alvo: cada tropa pega um lugar diferente em volta dele
+          const slot = ((u.id * 2.399) % (Math.PI * 2)) - Math.PI / 2;
+          const ring = target.radius + u.radius + t.range * 0.6;
+          const ax = target.x + Math.cos(slot) * ring * 0.9;
+          const ay = target.y - forward(u.side) * Math.abs(Math.sin(slot)) * ring * 0.6 + Math.sin(slot) * ring * 0.2;
+          this.moveToward(u, { x: clamp(ax, 0.3, BOARD_W - 0.3), y: clamp(ay, 0.3, BOARD_H - 0.3) }, t.speed * u.slowMul * dt);
+          if (dist(u, target) - u.radius - target.radius <= t.range) {
+            if (u.cooldown <= 0) this.attack(u, target);
+          }
+        } else if (target.kind === 'lamp' && Math.abs(target.y - u.y) > 4) {
+          // marcha reta pela coluna onde foi solta; só curva perto da Lamparina
+          const drift = clamp(target.x - u.x, -0.25, 0.25);
+          this.moveToward(u, { x: u.x + drift, y: target.y }, t.speed * u.slowMul * dt);
+        } else this.moveToward(u, target, t.speed * u.slowMul * dt);
       }
     }
     this.separate();
+    this.separate();
+  }
+
+  /** Fada: segue a tropa aliada mais à frente e cura quem estiver em volta */
+  private healer(u: Unit, dt: number): void {
+    const h = u.troop.heal!;
+    const allies = this.units.filter((a) => a !== u && a.side === u.side && a.hp > 0 && a.troop.speed > 0);
+    if (u.cooldown <= 0) {
+      const hurt = allies.filter((a) => a.hp < a.maxHp && dist(a, u) <= h.radius + a.radius);
+      if (hurt.length) {
+        for (const a of hurt) a.hp = Math.min(a.maxHp, a.hp + h.amount);
+        u.cooldown = u.troop.attackInterval;
+        this.effects.push({ kind: 'heal', layer: this.layer, x: u.x, y: u.y, radius: h.radius, ttl: 0.7, maxTtl: 0.7, color: 0x7dffb0 });
+      }
+    }
+    // acompanha a tropa mais avançada
+    let lead: Unit | null = null;
+    for (const a of allies) if (!lead || forward(u.side) * (a.y - lead.y) > 0) lead = a;
+    if (lead && dist(u, lead) > u.troop.range) this.moveToward(u, { x: lead.x, y: lead.y - forward(u.side) * 0.8 }, u.troop.speed * u.slowMul * dt);
+  }
+
+  private updateZones(dt: number): void {
+    for (const z of this.zones) {
+      z.ttl -= dt;
+      for (const e of this.units) {
+        if (e.side === z.side || e.flying || e.hp <= 0 || e.abilities.includes('slowImmune')) continue;
+        if (dist(e, z) <= z.radius + e.radius * 0.5) {
+          e.slowMul = Math.min(e.slowMul, z.mul);
+          e.slowT = Math.max(e.slowT, 0.15);
+        }
+      }
+    }
+    this.zones = this.zones.filter((z) => z.ttl > 0);
   }
 
   private moveToward(u: Unit, p: { x: number; y: number }, step: number): void {
@@ -283,7 +377,7 @@ export class Battle {
       for (let j = i + 1; j < us.length; j++) {
         const b = us[j];
         if (b.hp <= 0 || a.flying !== b.flying) continue;
-        const min = a.radius + b.radius;
+        const min = (a.radius + b.radius) * 1.15;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const d = Math.hypot(dx, dy);
@@ -318,6 +412,15 @@ export class Battle {
       if (t.kamikaze) u.hp = 0;
     } else {
       this.damage(target, t.damage, u);
+    }
+
+    if (t.stealEnergy) {
+      const foe = this.sides[opponent(u.side)];
+      const got = Math.min(foe.energy, t.stealEnergy);
+      foe.energy -= got;
+      const me = this.sides[u.side];
+      me.energy = Math.min(ENERGY_MAX, me.energy + got * 0.5);
+      if (got > 0) this.effects.push({ kind: 'steal', layer: this.layer, x: target.x, y: target.y, x2: u.x, y2: u.y, radius: 0.4, ttl: 0.5, maxTtl: 0.5, color: 0xc8b6ff });
     }
 
     if (t.slowOnHit && target.kind === 'unit' && !target.abilities.includes('slowImmune')) {

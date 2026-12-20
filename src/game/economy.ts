@@ -184,11 +184,12 @@ export function upgradeCost(level: number): { copies: number; dust: number } | n
 
 /** +8% de vida e dano por nível (GDD 6.2) */
 export function leveled(card: CardDef, level: number): CardDef {
-  if (level <= 1) return card;
+  if (level <= 1) return { ...card, level: 1 };
   const k = Math.pow(1.08, level - 1);
   const up = (n: number) => Math.round(n * k);
   return {
     ...card,
+    level,
     troop: card.troop ? { ...card.troop, hp: up(card.troop.hp), damage: up(card.troop.damage) } : undefined,
     spell: card.spell ? { ...card.spell, damage: up(card.spell.damage) } : undefined,
     layerMods: card.layerMods

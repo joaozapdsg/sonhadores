@@ -29,7 +29,8 @@ import type { BattleResult } from './battleScreen';
 import { h } from './dom';
 import { IslandView, type IslandLabel } from './island';
 import { guardianPreview, lookEditor } from './onboarding';
-import { cardInfo, pixelCard, pixelMini } from './pixelCard';
+import { TIER_NAME, cardInfo, pixelCard, pixelMini } from './pixelCard';
+import { tierOf } from '../pixel/cardRender';
 
 export type Tab = 'loja' | 'cartas' | 'jogar' | 'missoes' | 'perfil';
 
@@ -548,7 +549,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       return b;
     };
     const slots = deck.map((id, i) => {
-      const el = h('button', `deck-slot ${picking ? 'pick' : ''}`, [pixelMini(CARDS[id]), levelBadge(id)]);
+      const el = h('button', `deck-slot ${picking ? 'pick' : ''}`, [pixelMini(CARDS[id], s.cards[id].level), levelBadge(id)]);
       el.addEventListener('click', () => {
         if (!picking) {
           inspecting = inspecting === id ? null : id;
@@ -569,7 +570,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       const inThis = deck.includes(c.id);
       const inOther = s.decks[other].includes(c.id);
       const el = h('button', `pool-card ${inThis ? 'in' : ''} ${picking === c.id ? 'picked' : ''}`, [
-        pixelMini(c),
+        pixelMini(c, s.cards[c.id].level),
         levelBadge(c.id),
         inThis ? h('span', 'pool-tag', 'No deck') : inOther ? h('span', 'pool-tag other', `No ${LAYER_NAME[other]}`) : h('i'),
       ]);
@@ -608,7 +609,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
         const can = cost && p.copies >= cost.copies && s.dust >= cost.dust;
         const bar = h('div', `copies ${can ? 'can' : ''}`, [h('i', 'copies-fill'), h('span', '', cost ? `${p.copies}/${cost.copies}` : 'MÁX')]);
         (bar.querySelector('.copies-fill') as HTMLElement).style.width = `${pct * 100}%`;
-        const el = h('button', 'col-item', [pixelCard(c, { number: i + 1, total: ALL_CARDS.length }), levelBadge(c.id), bar]);
+        const el = h('button', 'col-item', [pixelCard(c, { number: i + 1, total: ALL_CARDS.length, level: p.level }), levelBadge(c.id), bar]);
         el.addEventListener('click', () => cardViewer(i));
         return el;
       }),
@@ -620,11 +621,14 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     const c = ALL_CARDS[i];
     const p = s.cards[c.id];
     const cost = upgradeCost(p.level);
-    const big = pixelCard(c, { number: i + 1, total: ALL_CARDS.length, interactive: true });
+    const big = pixelCard(c, { number: i + 1, total: ALL_CARDS.length, interactive: true, level: p.level });
+    const tier = tierOf(p.level);
+    const nextTierLv = [3, 4, 5, 6].find((lv) => lv > p.level);
     big.classList.add('big');
     const info = h('div', 'upg', [
       h('b', '', `Nível ${p.level}${p.level >= MAX_LEVEL ? ' (máximo)' : ''}`),
       cost ? h('small', '', `Para o nível ${p.level + 1}: ${cost.copies} cópias + ${cost.dust} Poeira (você tem ${p.copies} cópias)`) : h('small', '', 'Esta carta está no nível máximo'),
+      h('small', 'tier-line', nextTierLv ? `Visual: ${TIER_NAME[tier]} · no nível ${nextTierLv} vira ${TIER_NAME[tierOf(nextTierLv)]}` : `Visual: ${TIER_NAME[tier]} (o mais raro!)`),
     ]);
     const up = h('button', `btn primary ${cost && p.copies >= cost.copies && s.dust >= cost.dust ? '' : 'disabled'}`, cost ? [img(dustIcon()), h('span', '', ` Melhorar (${cost.dust})`)] : [h('span', '', 'Máximo')]);
     const close = modal(c.name, [h('div', 'viewer-card', [big]), h('p', 'hint', 'Toque na carta para virar'), info, up], 'card-modal');
@@ -634,11 +638,13 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       if (s.dust < cost.dust) return toast('Poeira de Sonho insuficiente');
       p.copies -= cost.copies;
       s.dust -= cost.dust;
+      const before = tierOf(p.level);
       p.level++;
       save();
       syncTop();
       close();
-      toast(`${c.name} subiu para o nível ${p.level}! (+8% vida e dano)`);
+      const after = tierOf(p.level);
+      toast(after > before ? `${c.name} ganhou visual novo: ${TIER_NAME[after]}!` : `${c.name} subiu para o nível ${p.level}! (+8% vida e dano)`);
       cardsPage();
     });
   }

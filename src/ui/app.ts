@@ -4,7 +4,6 @@ import {
   BOM_DIA,
   DUST_PACKS,
   GEM_PACKS,
-  MAX_LEVEL,
   PILLOWS,
   PILLOW_PRICES,
   anyUnlocking,
@@ -28,6 +27,7 @@ import type { Layer } from '../sim/types';
 import type { BattleResult } from './battleScreen';
 import { h } from './dom';
 import { IslandView, type IslandLabel } from './island';
+import { burst, confetti, countUp, upgradeCeremony } from './celebrate';
 import { guardianPreview, lookEditor } from './onboarding';
 import { TIER_NAME, cardInfo, pixelCard, pixelMini } from './pixelCard';
 import { tierOf } from '../pixel/cardRender';
@@ -36,6 +36,7 @@ export type Tab = 'loja' | 'cartas' | 'jogar' | 'missoes' | 'perfil';
 
 export interface AppNav {
   play: (arenaId: number) => void;
+  tutorial: () => void;
 }
 
 const img = (src: string, cls = '') => {
@@ -60,6 +61,7 @@ let cleanupTimer: (() => void) | null = null;
 let island: IslandView | null = null;
 let spawnNext: PlaceId | undefined;
 let introDone = false;
+let hintShown = false;
 
 export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', after?: { result: BattleResult; rewards: MatchRewards }): void {
   cleanupTimer?.();
@@ -222,7 +224,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       ]);
     });
     const btn = h('button', `btn primary ${can ? '' : 'disabled'}`, can ? 'Pegar' : 'Volte amanhã');
-    const close = modal('Travesseiro do Bom Dia', [h('p', 'modal-text', 'Entre todo dia. Perder um dia não zera a sequência.'), h('div', 'bd-grid', cells), btn], '', onClose);
+    const close = modal('Travesseiro do Bom Dia', [h('div', 'bd-grid', cells), btn], '', onClose);
     btn.addEventListener('click', () => {
       if (!can) return close();
       const d = BOM_DIA[dayIdx];
@@ -316,7 +318,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       updatePillowTimers();
     };
     bedRefresh();
-    modal('Travesseiros', [h('p', 'modal-text', 'Durma em cima de um travesseiro para abrir. Um de cada vez.'), body], 'bed-modal', () => {
+    modal('Travesseiros', [body], 'bed-modal', () => {
       bedRefresh = null;
       onClose?.();
     });
@@ -368,8 +370,9 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       }
       island?.enterNow(`arena-${arena.id}` as PlaceId);
     });
-    const hint = h('div', 'isle-hint', 'Toque no chão para andar · toque nos lugares para entrar');
-    page.replaceChildren(h('section', 'home-isle', [island.el, road, h('div', 'isle-bottom', [prev, play, nxt]), hint]));
+    const firstVisit = !hintShown;
+    hintShown = true;
+    page.replaceChildren(h('section', 'home-isle', [island.el, road, h('div', 'isle-bottom', [prev, play, nxt]), firstVisit ? h('div', 'isle-hint', 'Toque no chão para andar') : h('i')]));
   }
 
   function pillowSlot(p: SaveData['pillows'][number], i: number): HTMLElement {
@@ -593,7 +596,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       inspecting
         ? h('div', 'pp deck-info-card', [cardInfo(CARDS[inspecting], deckLayer, s.cards[inspecting].level)])
         : h('i'),
-      h('p', 'hint', picking ? `Toque no lugar do deck onde ${CARDS[picking].name} vai entrar` : 'Toque numa carta para ver o que ela faz. Para trocar: toque numa carta abaixo e depois no lugar do deck.'),
+      picking ? h('p', 'hint pick', `Escolha o lugar no deck`) : h('i'),
       h('div', 'pool-grid', pool),
     ]);
   }
@@ -622,30 +625,35 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     const p = s.cards[c.id];
     const cost = upgradeCost(p.level);
     const big = pixelCard(c, { number: i + 1, total: ALL_CARDS.length, interactive: true, level: p.level });
-    const tier = tierOf(p.level);
-    const nextTierLv = [3, 4, 5, 6].find((lv) => lv > p.level);
     big.classList.add('big');
-    const info = h('div', 'upg', [
-      h('b', '', `Nível ${p.level}${p.level >= MAX_LEVEL ? ' (máximo)' : ''}`),
-      cost ? h('small', '', `Para o nível ${p.level + 1}: ${cost.copies} cópias + ${cost.dust} Poeira (você tem ${p.copies} cópias)`) : h('small', '', 'Esta carta está no nível máximo'),
-      h('small', 'tier-line', nextTierLv ? `Visual: ${TIER_NAME[tier]} · no nível ${nextTierLv} vira ${TIER_NAME[tierOf(nextTierLv)]}` : `Visual: ${TIER_NAME[tier]} (o mais raro!)`),
-    ]);
-    const up = h('button', `btn primary ${cost && p.copies >= cost.copies && s.dust >= cost.dust ? '' : 'disabled'}`, cost ? [img(dustIcon()), h('span', '', ` Melhorar (${cost.dust})`)] : [h('span', '', 'Máximo')]);
-    const close = modal(c.name, [h('div', 'viewer-card', [big]), h('p', 'hint', 'Toque na carta para virar'), info, up], 'card-modal');
+    const tier = tierOf(p.level);
+    // trilha dos 5 visuais (só ícones: o atual aceso, os próximos apagados)
+    const track = h(
+      'div',
+      'tier-track',
+      TIER_NAME.map((name, t) => h('div', `tier-step ${t < tier ? 'past' : t === tier ? 'now' : ''}`, [h('i', `tier-gem t${t}`), h('small', '', t === tier ? name : String([1, 3, 4, 5, 6][t]))])),
+    );
+    const enoughCopies = !!cost && p.copies >= cost.copies;
+    const enoughDust = !!cost && s.dust >= cost.dust;
+    const bar = h('div', 'upg-bar', [h('i', ''), h('span', '', cost ? `${p.copies}/${cost.copies}` : 'Máximo')]);
+    (bar.firstChild as HTMLElement).style.width = `${cost ? Math.min(100, (p.copies / cost.copies) * 100) : 100}%`;
+    const up = h(
+      'button',
+      `btn primary upg-btn ${enoughCopies && enoughDust ? 'ready' : 'disabled'}`,
+      !cost ? [h('span', '', 'Nível máximo')] : !enoughCopies ? [h('span', '', 'Faltam cópias')] : [h('span', '', 'Melhorar'), h('em', '', [img(dustIcon()), h('b', '', String(cost.dust))])],
+    );
+    const close = modal(c.name, [h('div', 'viewer-card', [big]), h('div', 'upg', [h('div', 'upg-row', [h('b', 'upg-lv', `Nv ${p.level}`), bar]), track]), up], 'card-modal');
     up.addEventListener('click', () => {
-      if (!cost) return;
-      if (p.copies < cost.copies) return toast(`Faltam ${cost.copies - p.copies} cópias`);
-      if (s.dust < cost.dust) return toast('Poeira de Sonho insuficiente');
+      if (!cost || !enoughCopies) return;
+      if (!enoughDust) return toast('Poeira de Sonho insuficiente');
       p.copies -= cost.copies;
       s.dust -= cost.dust;
-      const before = tierOf(p.level);
+      const from = p.level;
       p.level++;
       save();
       syncTop();
       close();
-      const after = tierOf(p.level);
-      toast(after > before ? `${c.name} ganhou visual novo: ${TIER_NAME[after]}!` : `${c.name} subiu para o nível ${p.level}! (+8% vida e dano)`);
-      cardsPage();
+      upgradeCeremony(modalLayer, c, from, p.level, () => cardsPage());
     });
   }
 
@@ -705,6 +713,11 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
         profilePage();
       }
     });
+    const tutBtn = h('button', 'btn small', 'Tutorial');
+    tutBtn.addEventListener('click', () => {
+      cleanupTimer?.();
+      nav.tutorial();
+    });
     const wardrobe = h('button', 'btn small primary', 'Guarda-roupa');
     wardrobe.addEventListener('click', showWardrobe);
     const reset = h('button', 'btn danger small', 'Recomeçar progresso');
@@ -718,7 +731,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       h('section', 'profile', [
         h('div', 'prof-head pp', [
           h('div', 'avatar-frame big', [img(guardianPortrait(s.look))]),
-          h('div', '', [h('b', 'prof-name', s.name), h('small', '', `Guardião nível ${s.level}`), h('div', 'prof-btns', [rename, wardrobe])]),
+          h('div', '', [h('b', 'prof-name', s.name), h('small', '', `Guardião nível ${s.level}`), h('div', 'prof-btns', [rename, wardrobe, tutBtn])]),
         ]),
         h('div', 'stat-grid', [
           stat('Troféus', String(s.trophies), trophyIcon()),
@@ -750,29 +763,46 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
 
   // ---------------- resultado da partida (por cima do início) ----------------
   function showResult(r: BattleResult, rw: MatchRewards): void {
-    const title = r.winner === 'player' ? 'Vitória!' : r.winner === 'enemy' ? 'Você acordou...' : 'Empate';
-    const rows = r.rounds.map((x, i) =>
-      h('div', `res-row ${x.layer}`, [
-        h('span', '', `Rodada ${i + 1} · ${LAYER_NAME[x.layer]}${x.ko ? (x.ko === 'player' ? ' · Apagão!' : ' · apagou') : ''}`),
-        h('b', 'blue', String(x.score.player)),
-        h('b', 'red', String(x.score.enemy)),
-      ]),
+    const win = r.winner === 'player';
+    const title = win ? 'Vitória!' : r.winner === 'enemy' ? 'Derrota' : 'Empate';
+    const scoreP = h('b', 'blue', '0');
+    const scoreE = h('b', 'red', '0');
+    const rounds = h(
+      'div',
+      'res-rounds',
+      r.rounds.map((x) =>
+        h('div', `res-round ${x.layer}`, [h('small', '', LAYER_NAME[x.layer]), h('span', 'blue', String(x.score.player)), h('i', '', '·'), h('span', 'red', String(x.score.enemy)), x.ko === 'player' ? h('em', '', 'Apagão') : h('i')]),
+      ),
     );
-    const sign = rw.trophyDelta > 0 ? '+' : '';
+    const trophyN = h('b', '', '0');
+    const xpN = h('b', '', '0');
     const gains = h('div', 'gains', [
-      h('div', 'gain', [img(trophyIcon()), h('b', '', `${sign}${rw.trophyDelta}`)]),
-      h('div', 'gain', [img(starIcon()), h('b', '', `+${rw.xp} XP`)]),
-      rw.pillow ? h('div', 'gain', [img(pillowIcon(rw.pillow)), h('b', '', PILLOWS[rw.pillow].name.replace('Travesseiro ', ''))]) : rw.pillowLost ? h('div', 'gain lost', [h('small', '', 'Espaços de travesseiro cheios')]) : h('i'),
+      h('div', 'gain', [img(trophyIcon()), trophyN]),
+      h('div', 'gain', [img(starIcon()), xpN]),
+      ...(rw.pillow ? [h('div', 'gain pillow', [img(pillowIcon(rw.pillow))])] : []),
     ]);
     const again = h('button', 'btn primary', 'Jogar de novo');
     const ok = h('button', 'btn', 'Continuar');
-    const close = modal(title, [
-      h('div', `res-title ${r.winner}`, title),
-      h('div', 'res-table', [h('div', 'res-row head', [h('span', ''), h('b', 'blue', 'Você'), h('b', 'red', 'Bot')]), ...rows, h('div', 'res-row total', [h('span', '', 'Total'), h('b', 'blue', String(r.total.player)), h('b', 'red', String(r.total.enemy))])]),
+    const body = h('div', `res ${r.winner}`, [
+      h('div', 'res-score', [scoreP, h('i', '', '×'), scoreE]),
+      rounds,
       gains,
-      rw.levelUp ? h('div', 'levelup', `Subiu para o nível ${s.level}! +10 gemas`) : h('i'),
+      rw.levelUp ? h('div', 'levelup', [h('small', '', 'Nível'), h('b', '', String(s.level))]) : h('i'),
       h('div', 'row', [ok, again]),
-    ], `result-modal ${r.winner}`);
+    ]);
+    let stop = () => {};
+    const close = modal(title, [body], `result-modal ${r.winner}`, () => stop());
+    countUp(scoreP, 0, r.total.player, 900);
+    countUp(scoreE, 0, r.total.enemy, 900);
+    setTimeout(() => {
+      countUp(trophyN, 0, rw.trophyDelta, 700, rw.trophyDelta > 0 ? '+' : '');
+      countUp(xpN, 0, rw.xp, 700, '+');
+    }, 500);
+    if (win) {
+      stop = confetti(modalLayer, 70);
+      setTimeout(() => burst(body.querySelector('.res-score') as HTMLElement, 26, 150), 900);
+    }
+    if (rw.levelUp) setTimeout(() => burst(body.querySelector('.levelup') as HTMLElement, 20, 110), 1300);
     ok.addEventListener('click', close);
     again.addEventListener('click', () => {
       close();

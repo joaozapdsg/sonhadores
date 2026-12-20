@@ -8,6 +8,10 @@ import type { Layer, Winner } from '../sim/types';
 import { h } from './dom';
 import { cardInfo, pixelMini } from './pixelCard';
 import { SheepMeter } from '../pixel/sheepMeter';
+import { renderCardBackV2 } from '../pixel/cardRender';
+import { CARDS } from '../data/cards';
+import type { Look } from '../pixel/guardian';
+import { runTutorial } from './tutorial';
 
 const STEP = 1 / 30;
 const LAYER_NAME: Record<Layer, string> = { sonho: 'Sonho', pesadelo: 'Pesadelo' };
@@ -31,13 +35,17 @@ export function startBattle(
   decks: { player: Decks; enemy: Decks },
   onEnd: (r: BattleResult) => void,
   onQuit: () => void,
+  opts: { tutorial?: { look: Look } } = {},
 ): () => void {
   const arena = getArena(arenaId);
   const match = new Match(arena, decks);
   let lucidPlayed = 0;
   let lampDamage = 0;
   let battle = match.battle;
-  let bot = new Bot(battle, 'enemy', DIFFICULTIES.desperto);
+  const tutorialOn = !!opts.tutorial;
+  let bot: Bot | null = tutorialOn ? null : new Bot(battle, 'enemy', DIFFICULTIES.desperto);
+  let paused = false;
+  let tut: ReturnType<typeof runTutorial> | null = null;
   let demoBot = demo ? new Bot(battle, 'player', DIFFICULTIES.desperto) : null;
   const view = new BattleCanvas(battle);
   const nRounds = arena.rounds.length;
@@ -54,9 +62,9 @@ export function startBattle(
     onQuit();
   });
   const top = h('header', 'b-top', [
-    h('div', 'b-side enemy', [h('b', '', 'Bot'), h('small', '', DIFFICULTIES.desperto.name), enemyScore]),
+    h('div', 'b-side enemy', [h('b', '', 'Bot'), enemyScore]),
     h('div', 'b-clock', [roundTag, timer, timerSub]),
-    h('div', 'b-side player', [h('b', '', 'Você'), h('small', '', `Arena ${arena.id} · ${arena.name}`), playerScore]),
+    h('div', 'b-side player', [h('b', '', 'Você'), playerScore]),
   ]);
 
   const labels = h('div', 'b-labels');
@@ -113,6 +121,8 @@ export function startBattle(
   }
   const nextSlot = h('div', 'b-pile-top');
   const pile = h('div', 'b-pile', [h('i', 'b-pile-back'), h('i', 'b-pile-back'), nextSlot, h('small', '', 'Próxima')]);
+  const backUrl = `url(${renderCardBackV2(arena.rounds[0] === 'pesadelo' ? 'pesadelo' : 'sonho').toDataURL()})`;
+  pile.querySelectorAll<HTMLElement>('.b-pile-back').forEach((b) => (b.style.backgroundImage = backUrl));
   const hand = h('footer', 'b-hand', [energy, h('div', 'b-hand-row', [fan, pile])]);
   const toast = h('div', 'b-toast');
   // ficha da carta (toque rápido numa carta da mão)
@@ -124,7 +134,8 @@ export function startBattle(
     if (!card) return;
     if (infoIndex === i) return hideInfo();
     infoIndex = i === 'next' ? -1 : i;
-    info.replaceChildren(cardInfo(card, battle.layer), h('small', 'b-info-close', 'toque para fechar · o jogo continua rolando'));
+    tut?.notify('info');
+    info.replaceChildren(cardInfo(card, battle.layer));
     info.classList.add('show');
     slots.forEach((sl, k) => sl.classList.toggle('inspect', k === i));
   }
@@ -139,6 +150,53 @@ export function startBattle(
   stage.dataset.layer = battle.layer;
   const screen = h('div', 'screen battle', [top, stage, hand, toast, floating, quit]);
   root.replaceChildren(screen);
+
+  // ---------- tutorial ----------
+  if (opts.tutorial) {
+    const lampRect = (side: 'player' | 'enemy') => {
+      const l = battle.lampOf(side);
+      const r = view.canvas.getBoundingClientRect();
+      const k = r.width / NW;
+      const p = view.toNative(l.x, l.y);
+      return new DOMRect(r.left + (p.x - 16) * k, r.top + (p.y - 30) * k, 32 * k, 36 * k);
+    };
+    // mão inicial combinada com o roteiro
+    const ps = battle.sides.player;
+    const want = ['carneirinho', 'cavaleiro', 'fada', 'chuva'];
+    const all = [...ps.hand, ...ps.queue];
+    ps.hand = want.map((id) => all.find((c) => c.id === id) ?? CARDS[id]);
+    ps.queue = all.filter((c) => !want.includes(c.id));
+    tut = runTutorial({
+      screen,
+      look: opts.tutorial.look,
+      battle: () => battle,
+      pause: (v) => (paused = v),
+      rect: (what) => {
+        if (what === 'enemyLamp') return lampRect('enemy');
+        if (what === 'sheep') return energy.getBoundingClientRect();
+        if (what === 'hand') return fan.getBoundingClientRect();
+        const r = view.canvas.getBoundingClientRect();
+        return new DOMRect(r.left, r.top + r.height / 2, r.width, r.height / 2);
+      },
+      botPlay: (id, x, y) => {
+        const es = battle.sides.enemy;
+        es.hand[0] = CARDS[id];
+        es.energy = Math.max(es.energy, CARDS[id].cost);
+        battle.playCard('enemy', 0, x, y);
+      },
+      wakeBot: () => (bot = new Bot(battle, 'enemy', DIFFICULTIES.sonolento)),
+      give: (id, e) => {
+        const s2 = battle.sides.player;
+        if (!s2.hand.some((c) => c.id === id)) {
+          const qi = s2.queue.findIndex((c) => c.id === id);
+          const card = qi >= 0 ? s2.queue.splice(qi, 1)[0] : CARDS[id];
+          s2.queue.push(s2.hand[3]);
+          s2.hand[3] = card;
+        }
+        s2.energy = Math.max(s2.energy, e);
+      },
+    });
+  }
 
   // ---------- escala do campo ----------
   let scale = 3;
@@ -232,7 +290,10 @@ export function startBattle(
       const card = battle.sides.player.hand[i];
       const err = battle.playCard('player', i, at.x, at.y);
       if (err) showToast(err);
-      else if (card?.layer === 'lucida') lucidPlayed++;
+      else {
+        if (card?.layer === 'lucida') lucidPlayed++;
+        tut?.notify('play');
+      }
     }
   }
 
@@ -348,7 +409,7 @@ export function startBattle(
 
   function startNextRound(): void {
     battle = match.nextRound();
-    bot = new Bot(battle, 'enemy', DIFFICULTIES.desperto);
+    bot = tutorialOn ? new Bot(battle, 'enemy', DIFFICULTIES.sonolento) : new Bot(battle, 'enemy', DIFFICULTIES.desperto);
     demoBot = demo ? new Bot(battle, 'player', DIFFICULTIES.desperto) : null;
     view.setBattle(battle);
     stage.dataset.layer = battle.layer;
@@ -384,10 +445,11 @@ export function startBattle(
     phaseT += dt;
 
     if (phase === 'intro' && phaseT > 1.7) phase = 'play';
-    if (phase === 'play') {
+    tut?.update(dt);
+    if (phase === 'play' && !paused) {
       acc += dt;
       while (acc >= STEP) {
-        bot.update(STEP);
+        bot?.update(STEP);
         demoBot?.update(STEP);
         battle.step(STEP);
         acc -= STEP;

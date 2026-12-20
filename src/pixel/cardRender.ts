@@ -260,9 +260,11 @@ export function renderFront(card: CardDef, seed = 1, tier = 0): HTMLCanvasElemen
   return p.toCanvas();
 }
 
-export function renderBack(card: CardDef): HTMLCanvasElement {
+export function renderBack(card: CardDef, tier = 0): HTMLCanvasElement {
   const p = new PixelCanvas(CARD_W, CARD_H);
-  const metal = frame(p, card);
+  const pal = BODY[card.layer];
+  fillBody(p, bodyMask(CARD_W, CARD_H, 4, 5, 65, 94, tier, 18), pal, tier > 0 ? TRIM[tier] : null);
+  const metal = pal.light;
   const accent = LAYER_ACCENT[card.layer];
 
   p.bevel(7, 5, 58, 10, darker(metal, 0.06), 1);
@@ -287,6 +289,7 @@ export function renderBack(card: CardDef): HTMLCanvasElement {
 
   // caixa de habilidade
   p.bevel(6, 70, 60, 21, mix(INK, accent, 0.18), 1);
+  finishSilhouette(p);
   return p.toCanvas();
 }
 
@@ -338,5 +341,212 @@ export function renderCardBack(layer: CardDef['layer'] = 'sonho'): HTMLCanvasEle
   p.ball(36, 50, 17, 17, accent, { soft: true });
   p.ball(41, 45, 14, 14, 0x1b1236, { shine: false, soft: true });
   for (const [x, y] of [[20, 20], [52, 24], [18, 78], [54, 80], [36, 14], [36, 86]]) p.star(x, y, 2, 0xfff1b0);
+  return p.toCanvas();
+}
+
+// =====================================================================
+// CARTA v2: moldura inteira na cor da carta, faixa com o nome, números em
+// escudos que saem da borda, pedra grande no canto, contorno branco + sombra.
+// =====================================================================
+
+const BODY: Record<CardDef['layer'], { base: Color; light: Color; dark: Color; accent: Color }> = {
+  sonho: { base: 0x6a5ad8, light: 0x9a8af0, dark: 0x3a2a8a, accent: 0xfff1b0 },
+  pesadelo: { base: 0x8a2a5a, light: 0xc04a7a, dark: 0x4a1030, accent: 0xffd23a },
+  lucida: { base: 0x1f9a8a, light: 0x4ac8b0, dark: 0x0e5a50, accent: 0xb9fff5 },
+};
+const TRIM: Color[] = [0x000000, 0xdfe6f4, 0xffd25a, 0xffe27a, 0xffffff];
+const SHADOW_C = 0x0c0820;
+
+/** corpo da carta: retângulo de cantos cortados; Estrelada ganha topo em arco, Nuvem ganha calombos */
+function bodyMask(W: number, H: number, x0: number, y0: number, x1: number, y1: number, tier: number, archH: number): (x: number, y: number) => boolean {
+  return (x, y) => {
+    if (tier === 4) {
+      if (x >= x0 + 2 && x <= x1 - 2 && y >= y0 + 2 && y <= y1 - 2) return true;
+      for (let c = 3; c < Math.max(W, H); c += 8)
+        for (const [bx, by] of [[x0 + c, y0 + 2.5], [x0 + c, y1 - 2.5], [x0 + 2.5, y0 + c], [x1 - 2.5, y0 + c]])
+          if (bx <= x1 && by <= y1 && Math.hypot(x + 0.5 - bx - 0.5, y + 0.5 - by - 0.5) <= 3) return true;
+      return false;
+    }
+    if (x < x0 || x > x1 || y < y0 || y > y1) return false;
+    if (tier === 3 && y < y0 + archH) {
+      const cx = (x0 + x1 + 1) / 2;
+      const nx = (x + 0.5 - cx) / ((x1 - x0 + 1) / 2);
+      const ny = (y + 0.5 - (y0 + archH)) / archH;
+      return nx * nx + ny * ny <= 1;
+    }
+    const dx = Math.min(x - x0, x1 - x);
+    const dy = Math.min(y - y0, y1 - y);
+    return dx + dy >= 3;
+  };
+}
+
+function fillBody(p: PixelCanvas, inside: (x: number, y: number) => boolean, pal: { base: Color; light: Color; dark: Color }, trim: Color | null): void {
+  const at = (x: number, y: number) => x >= 0 && y >= 0 && x < p.w && y < p.h && inside(x, y);
+  for (let y = 0; y < p.h; y++)
+    for (let x = 0; x < p.w; x++) {
+      if (!at(x, y)) continue;
+      let c = pal.base;
+      if (!at(x, y - 1) || !at(x - 1, y)) c = pal.light;
+      else if (!at(x, y + 1) || !at(x, y + 2) || !at(x + 1, y)) c = pal.dark;
+      else if (trim !== null && (!at(x, y - 3) || !at(x - 3, y) || !at(x + 3, y) || !at(x, y + 4)) && (!at(x, y - 2) || !at(x - 2, y) || !at(x + 2, y) || !at(x, y + 3)) === false) {
+        // filete interno (cor do patamar)
+        if ((x + y) % (trim === TRIM[1] ? 3 : 1) === 0) c = trim;
+      }
+      p.set(x, y, c);
+    }
+}
+
+/** contorno escuro, depois contorno branco, depois sombra sólida deslocada */
+function finishSilhouette(p: PixelCanvas, shadow = true): void {
+  p.outline(INK);
+  p.outline(0xffffff);
+  if (!shadow) return;
+  const filled = p.px.map((c) => c !== null);
+  for (let y = p.h - 1; y >= 0; y--)
+    for (let x = p.w - 1; x >= 0; x--) {
+      const sx = x - 1;
+      const sy = y - 2;
+      if (p.get(x, y) === null && sx >= 0 && sy >= 0 && filled[sy * p.w + sx]) p.set(x, y, SHADOW_C);
+    }
+}
+
+function badgeShape(p: PixelCanvas, x: number, y: number, w: number, h: number, c: Color, pointed: boolean): void {
+  for (let j = 0; j < h; j++) {
+    const k = pointed && j > h - w / 2 ? j - (h - w / 2) : 0;
+    for (let i = Math.ceil(k); i < w - Math.ceil(k); i++) p.set(x + i, y + j, j === 0 ? lighter(c, 0.18) : c);
+  }
+  p.set(x, y, null).set(x + w - 1, y, null);
+}
+
+function bigGem(p: PixelCanvas, cx: number, cy: number, r: number, c: Color, halo: boolean): void {
+  if (halo) for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) p.set(Math.round(cx + Math.cos(a) * (r + 2)), Math.round(cy + Math.sin(a) * (r + 2)), 0xfff6c2);
+  p.poly([[cx, cy - r], [cx + r, cy], [cx, cy + r], [cx - r, cy]], c);
+  p.poly([[cx, cy - r], [cx, cy], [cx - r, cy]], lighter(c, 0.18));
+  p.poly([[cx, cy], [cx + r, cy], [cx, cy + r]], darker(c, 0.2));
+  p.line(cx - r + 2, cy, cx, cy - r + 2, lighter(c, 0.35));
+  p.set(cx - 2, cy - 2, 0xffffff);
+}
+
+function artWindow(p: PixelCanvas, card: CardDef, x: number, y: number, w: number, h: number, tier: number, seed: number, spriteY: number): void {
+  const bg = cardBackdrop(card.id, card.layer, seed);
+  const ox = Math.floor((ART_W - w) / 2);
+  const oy = Math.floor((ART_H - h) / 2);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) p.set(x + i, y + j, bg.get(ox + i, oy + j) ?? INK);
+  if (tier >= 3) holo(p, x, y, w, h);
+  p.groundShadow(x + w / 2, y + h - 4, 12, 2.2, 0.5);
+  const s = creatureSprite(card.id);
+  const sx = x + Math.floor((w - SPRITE) / 2);
+  for (let j = 0; j < SPRITE; j++)
+    for (let i = 0; i < SPRITE; i++) {
+      const c = s.get(i, j);
+      const dx = sx + i;
+      const dy = spriteY + j;
+      if (c !== null && dx >= x && dx < x + w && dy >= y && dy < y + h) p.set(dx, dy, c);
+    }
+  // borda da janela: tinta + sombra interna em cima
+  p.frameRect(x - 1, y - 1, w + 2, h + 2, INK);
+  for (let i = 0; i < w; i++) p.set(x + i, y, mix(p.get(x + i, y) ?? INK, INK, 0.5));
+}
+
+export function renderFrontV2(card: CardDef, seed = 1, tier = 0): HTMLCanvasElement {
+  const W = CARD_W;
+  const H = CARD_H;
+  const p = new PixelCanvas(W, H);
+  const pal = BODY[card.layer];
+  const inside = bodyMask(W, H, 4, 5, 65, 88, tier, 18);
+  fillBody(p, inside, pal, tier > 0 ? TRIM[tier] : null);
+  // bolinha da camada e pedrinhas de raridade
+  p.ball(10, 10, 2, 2, pal.accent, { shine: false });
+  const n = RARITY_PIPS[card.rarity];
+  for (let i = 0; i < n; i++) gem(p, 50 - i * 5, 10, 2, lighter(RARITY_METAL[card.rarity], 0.1));
+  // ilustração
+  artWindow(p, card, 9, 15, 52, 43, tier, seed, 15 + 43 - SPRITE - 1);
+  // faixa com o nome (pontas dobradas saindo da carta)
+  const rb = darker(pal.base, 0.15);
+  for (const flip of [false, true]) {
+    const X = (x: number) => (flip ? W - 1 - x : x);
+    for (let y = 61; y < 70; y++) {
+      const notch = Math.abs(y - 65.5) < 2 ? 1 : 0;
+      for (let x = 2 + notch; x < 8; x++) p.set(X(x), y, darker(rb, 0.3));
+    }
+  }
+  for (let y = 59; y < 68; y++) for (let x = 6; x < W - 6; x++) p.set(x, y, y === 59 ? lighter(rb, 0.2) : y >= 66 ? darker(rb, 0.18) : rb);
+  for (let x = 5; x < W - 5; x++) {
+    p.set(x, 58, INK);
+    p.set(x, 68, INK);
+  }
+  for (const x of [5, W - 6]) for (let y = 58; y <= 68; y++) p.set(x, y, INK);
+  // brasão da camada no meio de baixo
+  emblem(p, 36, 79, card.layer, pal.light);
+  // escudos com os números (saem da borda de baixo)
+  const bc = darker(pal.base, 0.32);
+  badgeShape(p, 7, 72, 16, 22, bc, true);
+  badgeShape(p, 49, 72, 16, 22, bc, true);
+  for (const x0 of [7, 49]) {
+    for (let j = 0; j < 22; j++) {
+      const k = j > 22 - 8 ? j - 14 : 0;
+      p.set(x0 + Math.ceil(k) - 1, 72 + j, INK).set(x0 + 16 - Math.ceil(k), 72 + j, INK);
+    }
+    for (let i = 0; i < 16; i++) p.set(x0 + i, 71, INK);
+  }
+  if (card.troop) {
+    sword(p, 11, 74);
+    heart(p, 54, 74);
+  } else {
+    burst(p, 12, 74);
+    p.ellipse(57, 77, 3, 2, 0xffd84a);
+    p.ellipse(57, 77, 1.5, 1, bc);
+  }
+  // pedra de custo quebrando o canto
+  bigGem(p, 62, 9, 7, SONO, tier >= 2);
+  finishSilhouette(p);
+  return p.toCanvas();
+}
+
+export function renderMiniV2(card: CardDef, tier = 0): HTMLCanvasElement {
+  const W = MINI_W;
+  const H = MINI_H;
+  const p = new PixelCanvas(W, H);
+  const pal = BODY[card.layer];
+  const inside = bodyMask(W, H, 2, 3, 40, 52, tier, 11);
+  fillBody(p, inside, pal, tier > 0 ? TRIM[tier] : null);
+  artWindow(p, card, 5, 6, 33, 38, tier, 2, 5);
+  // escudo de vida/dano
+  const bc = darker(pal.base, 0.32);
+  badgeShape(p, 19, 44, 21, 11, bc, false);
+  for (let i = 19; i < 40; i++) p.set(i, 43, INK).set(i, 55, INK);
+  for (let j = 43; j < 56; j++) p.set(18, j, INK).set(40, j, INK);
+  if (card.troop) heart(p, 20, 46);
+  else burst(p, 20, 45);
+  bigGem(p, 37, 7, 6, SONO, tier >= 2);
+  finishSilhouette(p, false);
+  return p.toCanvas();
+}
+
+/** verso de baralho: silhueta recortada, moldura e o cristal da lua no centro */
+export function renderCardBackV2(layer: CardDef['layer'] = 'sonho', w = MINI_W, hh = MINI_H): HTMLCanvasElement {
+  const p = new PixelCanvas(w, hh);
+  const pal = BODY[layer];
+  const inside = (x: number, y: number) => {
+    if (x < 2 || y < 2 || x > w - 3 || y > hh - 3) return false;
+    const dx = Math.min(x - 2, w - 3 - x);
+    const dy = Math.min(y - 2, hh - 3 - y);
+    // cantos recortados para dentro (como na referência)
+    if (dx < 5 && dy < 5) return dx + dy >= 4 && !(dx < 2 && dy < 2);
+    return true;
+  };
+  fillBody(p, inside, { base: darker(pal.base, 0.25), light: pal.light, dark: darker(pal.dark, 0.2) }, null);
+  const cx = Math.floor(w / 2);
+  const cy = Math.floor(hh / 2);
+  p.ellipse(cx, cy, w * 0.32, hh * 0.32, darker(pal.base, 0.45));
+  p.ellipse(cx, cy, w * 0.28, hh * 0.28, darker(pal.base, 0.1));
+  // cristal
+  const r = Math.floor(w * 0.16);
+  p.poly([[cx, cy - r * 1.6], [cx + r, cy], [cx, cy + r * 1.6], [cx - r, cy]], 0xc8b6ff);
+  p.poly([[cx, cy - r * 1.6], [cx, cy + r * 1.6], [cx - r, cy]], 0xe6dcff);
+  p.line(cx, cy - r * 1.6, cx, cy + r * 1.6, 0x9a88f0);
+  p.set(cx - 1, cy - r, 0xffffff);
+  for (const [x, y] of [[6, 7], [w - 7, 7], [6, hh - 8], [w - 7, hh - 8]]) p.star(x, y, 1, pal.accent);
+  finishSilhouette(p, false);
   return p.toCanvas();
 }

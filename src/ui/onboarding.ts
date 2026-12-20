@@ -172,10 +172,10 @@ export function showOnboarding(root: HTMLElement, current: { name: string; look:
       h('div', 'onb-logo small', [h('b', '', 'SONHADORES')]),
       h('div', 'pp onb-panel', [
         h('div', 'ribbon', 'Entrar'),
-        h('p', 'modal-text', 'Bem-vindo, sonhador. Como você quer entrar?'),
+        
         guest,
         mail,
-        h('p', 'onb-note', 'Como convidado, seu progresso fica salvo só neste aparelho. Contas chegam junto com o modo online.'),
+        h('p', 'onb-note', 'Seu progresso fica salvo neste aparelho.'),
       ]),
     ]);
   };
@@ -209,7 +209,6 @@ export function showOnboarding(root: HTMLElement, current: { name: string; look:
       h('div', 'pp onb-panel wide', [
         h('div', 'ribbon', 'Crie seu Guardião'),
         h('div', 'onb-stage', [preview.el]),
-        h('label', 'onb-label', 'Como você quer ser chamado?'),
         input,
         err,
         lookEditor(look, () => {}),

@@ -1,4 +1,4 @@
-import { RARITY_NAME, TIER_NAME, renderBack, renderFront, renderMini, tierOf } from '../pixel/cardRender';
+import { RARITY_NAME, TIER_NAME, renderBack, renderFrontV2, renderMiniV2, tierOf } from '../pixel/cardRender';
 import { SPEED } from '../sim/constants';
 import type { CardDef } from '../sim/types';
 import { h } from './dom';
@@ -13,6 +13,21 @@ function place(el: HTMLElement, x: number, y: number, w?: number, hgt?: number):
   el.style.top = L(y);
   if (w !== undefined) el.style.width = L(w);
   if (hgt !== undefined) el.style.height = L(hgt);
+  return el;
+}
+
+/** multiplicador de nível (+8% por nível) — só para cartas-base; as da partida já vêm com os números do nível */
+function levelMul(card: CardDef, level: number): number {
+  return level > 1 && (card.level ?? 1) !== level ? Math.pow(1.08, level - 1) : 1;
+}
+
+/** recorta um brilho na silhueta exata da carta (que não é mais um retângulo) */
+function maskTo(el: HTMLElement, cv: HTMLCanvasElement): HTMLElement {
+  const u = `url(${cv.toDataURL()})`;
+  el.style.maskImage = u;
+  el.style.webkitMaskImage = u;
+  el.style.maskSize = '100% 100%';
+  el.style.webkitMaskSize = '100% 100%';
   return el;
 }
 
@@ -71,22 +86,24 @@ export interface PixelCardOptions {
 
 export function pixelCard(card: CardDef, opts: PixelCardOptions = {}): HTMLElement {
   const front = h('div', 'pc-face pc-front');
-  const tier = tierOf(opts.level ?? card.level ?? 1);
-  const fc = renderFront(card, (opts.number ?? 1) + 3, tier);
+  const lv = opts.level ?? card.level ?? 1;
+  const tier = tierOf(lv);
+  const mul = levelMul(card, lv);
+  const up = (n: number) => Math.round(n * mul);
+  const fc = renderFrontV2(card, (opts.number ?? 1) + 3, tier);
   fc.className = 'pc-canvas';
   const long = card.name.length > 14 ? ' long' : '';
   front.append(
     fc,
-    place(h('div', `pc-name${long}`, card.name), 17, 7, 47, 6),
-    place(h('div', 'pc-cost outline-px', String(card.cost)), 1, 1, 14, 14),
-    place(h('div', 'pc-type', `${layerName(card)} · ${kindName(card)}`), 5, 66, 62, 8),
-    place(h('div', 'pc-stat outline-px', card.troop ? String(card.troop.hp * card.troop.count) : `${card.spell!.radius}`), 17, 76, 17, 13),
-    place(h('div', 'pc-stat outline-px', card.troop?.heal ? `+${card.troop.heal.amount}` : card.troop?.spawn ? `${card.troop.spawn.every}s` : String(card.troop?.damage ?? card.spell?.damage ?? 0)), 48, 76, 17, 13),
-    h('div', `pc-shine ${card.rarity} t${tier}`),
+    place(h('div', `pc-name${long}`, card.name), 7, 59, 58, 8),
+    place(h('div', 'pc-cost outline-px', String(card.cost)), 55, 2, 15, 15),
+    place(h('div', 'pc-stat outline-px', card.troop?.heal ? `+${card.troop.heal.amount}` : card.troop?.spawn ? `${card.troop.spawn.every}s` : String(up(card.troop?.damage ?? card.spell?.damage ?? 0))), 7, 82, 16, 9),
+    place(h('div', 'pc-stat outline-px', card.troop ? String(up(card.troop.hp) * card.troop.count) : `${card.spell!.radius}`), 49, 82, 16, 9),
+    maskTo(h('div', `pc-shine ${card.rarity} t${tier}`), fc),
   );
 
   const back = h('div', 'pc-face pc-back');
-  const bc = renderBack(card);
+  const bc = renderBack(card, tier);
   bc.className = 'pc-canvas';
   const rows = h(
     'div',
@@ -116,12 +133,15 @@ export function pixelCard(card: CardDef, opts: PixelCardOptions = {}): HTMLEleme
 /** carta compacta da mão (arte grande + custo). Tamanho: 44×58 × --m */
 export function pixelMini(card: CardDef, level = card.level ?? 1): HTMLElement {
   const tier = tierOf(level);
-  const c = renderMini(card, tier);
+  const mul = levelMul(card, level);
+  const c = renderMiniV2(card, tier);
   c.className = 'pm-canvas';
   const cost = h('div', 'pm-cost outline-px', String(card.cost));
-  const value = card.troop ? card.troop.hp * card.troop.count : (card.spell?.damage ?? 0);
+  const value = Math.round((card.troop ? card.troop.hp * card.troop.count : (card.spell?.damage ?? 0)) * mul);
   const hp = h('div', 'pm-hp outline-px', String(value));
-  return h('div', `pmini ${card.rarity} ${card.layer} t${tier}`, [c, cost, hp]);
+  const el = h('div', `pmini ${card.rarity} ${card.layer} t${tier}`, [c, cost, hp]);
+  el.style.setProperty('--mask', `url(${c.toDataURL()})`);
+  return el;
 }
 
 /** inclina acompanhando o dedo/mouse e vira com um toque */
@@ -180,32 +200,6 @@ export function cardInfo(card: CardDef, layer?: 'sonho' | 'pesadelo', level = 1)
     if (level > 1 && (k === 'Vida' || k === 'Dano')) val = v.replace(/\d+/, (n) => String(Math.round(Number(n) * mul)));
     return h('div', 'ci-stat', [h('small', '', k), h('b', '', val)]);
   });
-  const t = card.troop;
-  const target = card.spell
-    ? 'Solte em qualquer lugar do campo'
-    : t?.heal
-      ? 'Não ataca: solte atrás das suas tropas'
-      : t?.spawn
-        ? 'Fica parada fabricando reforços'
-        : t?.taunt
-          ? 'Puxa os ataques: solte na frente das tropas frágeis'
-          : t?.stealEnergy
-            ? 'Quanto mais ela bate, menos Sono o adversário tem'
-            : t?.deathSplit
-              ? 'Ao quebrar, vira 3 caquinhos'
-              : t?.webTrap
-                ? 'As teias ficam no chão por alguns segundos'
-                : card.abilities?.includes('deployAnywhere')
-                  ? 'Pode ser solto até no campo inimigo'
-                  : t?.lampOnly
-      ? 'Ignora tropas e vai direto na Lamparina'
-      : t?.speed === 0
-        ? 'Fica parada defendendo onde você soltar'
-        : t?.flying
-          ? 'Voa por cima das tropas de chão'
-          : t?.targetsAir
-            ? 'Ataca tropas de chão e voadoras'
-            : 'Ataca só tropas de chão';
   const mod = layer && card.layerMods?.[layer];
   const lucid = card.layer === 'lucida' && card.layerMods;
   return h('div', `ci ci-${card.layer}`, [
@@ -227,6 +221,5 @@ export function cardInfo(card: CardDef, layer?: 'sonho' | 'pesadelo', level = 1)
         ? h('div', 'ci-mods', [h('div', 'ci-mod now', [h('span', '', mod.text.replace(/^(Sonho|Pesadelo):\s*/, ''))])])
         : h('i'),
     h('div', 'ci-stats', rows),
-    h('div', 'ci-tip', target),
   ]);
 }

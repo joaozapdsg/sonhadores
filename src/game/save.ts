@@ -49,6 +49,8 @@ export interface SaveData {
   look: Look;
   /** já passou pela criação de perfil */
   profileDone: boolean;
+  /** já fez a primeira batalha guiada */
+  tutorialDone: boolean;
 }
 
 export const today = (): string => {
@@ -85,6 +87,7 @@ function defaults(): SaveData {
     seenIntro: false,
     look: { ...DEFAULT_LOOK },
     profileDone: false,
+    tutorialDone: false,
   };
 }
 

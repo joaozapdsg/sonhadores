@@ -22,6 +22,8 @@ import {
   lightSprite,
   mailboxSprite,
   portalSprite,
+  portalDecor,
+  PORTAL_DECOR,
   renderIslandBase,
   riftSprite,
   shopSprite,
@@ -103,7 +105,8 @@ function makeArt() {
     trees: TREES.map(([, , seed]) => treeSprite(seed)),
     bushes: BUSHES.map((_, i) => bushSprite(i)),
     mail: [mailboxSprite(false), mailboxSprite(true)] as [Sprite, Sprite],
-    portal: Object.fromEntries(PORTALS.flatMap(([n, rune]) => [[`${n}`, portalSprite(rune, false)], [`${n}L`, portalSprite(rune, true)]])) as Record<string, Sprite>,
+    portal: Object.fromEntries(PORTALS.flatMap(([n, rune]) => [[`${n}`, portalSprite(n, rune, false)], [`${n}L`, portalSprite(n, rune, true)]])) as Record<string, Sprite>,
+    decor: PORTAL_DECOR.map((d) => portalDecor(d.n, d.right)),
     swirl: Object.fromEntries(
       PORTALS.flatMap(([n, , pals]) => [
         [`${n}`, swirlFrames(pals, pals.length > 1, false)],
@@ -795,6 +798,7 @@ export class IslandView {
       } else items.push({ y: pl.ay, fn: () => put(sp, pl.ax, pl.ay) });
     }
     for (const [x, y] of LAMPS) items.push({ y, fn: () => put(a.lamp, x, y) });
+    PORTAL_DECOR.forEach((d, i) => items.push({ y: d.y, fn: () => put(a.decor[i], d.x, d.y) }));
     const stumps = this.opts.stumps ?? [];
     TREES.forEach(([x, y], i) => {
       const fl = this.felled.find((f) => f.i === i);

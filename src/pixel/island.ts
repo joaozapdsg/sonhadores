@@ -42,14 +42,14 @@ export const PLACES: PlaceDef[] = [
   { id: 'missoes', ax: 180, ay: 136, door: [180, 141], hit: { x: 165, y: 104, w: 30, h: 34 }, solid: [{ x: 168, y: 130, w: 24, h: 6 }] },
   { id: 'loja', ax: 48, ay: 200, door: [50, 206], hit: { x: 25, y: 160, w: 46, h: 42 }, solid: [{ x: 28, y: 183, w: 40, h: 17 }] },
   { id: 'poco', ax: 110, ay: 180, door: [110, 185], hit: { x: 99, y: 158, w: 22, h: 24 }, solid: [{ x: 101, y: 171, w: 18, h: 9 }] },
-  { id: 'arena-1', ax: 78, ay: 268, door: [78, 274], hit: { x: 60, y: 226, w: 36, h: 44 }, solid: [{ x: 63, y: 254, w: 30, h: 14 }] },
-  { id: 'arena-2', ax: 142, ay: 268, door: [142, 274], hit: { x: 124, y: 226, w: 36, h: 44 }, solid: [{ x: 127, y: 254, w: 30, h: 14 }] },
+  { id: 'arena-1', ax: 62, ay: 316, door: [62, 322], hit: { x: 44, y: 274, w: 36, h: 44 }, solid: [{ x: 47, y: 302, w: 30, h: 14 }] },
+  { id: 'arena-2', ax: 140, ay: 346, door: [140, 352], hit: { x: 122, y: 304, w: 36, h: 44 }, solid: [{ x: 125, y: 332, w: 30, h: 14 }] },
   { id: 'expedicao', ax: 34, ay: 246, door: [38, 251], hit: { x: 20, y: 202, w: 30, h: 46 }, solid: [{ x: 28, y: 238, w: 13, h: 8 }] },
   { id: 'chefao', ax: 110, ay: 252, door: [110, 258], hit: { x: 96, y: 228, w: 28, h: 26 }, solid: [{ x: 100, y: 244, w: 20, h: 8 }] },
   // parte nova da ilha: arenas 3, 4 e 5 e a praça de Natal
-  { id: 'arena-3', ax: 206, ay: 300, door: [206, 306], hit: { x: 188, y: 258, w: 36, h: 44 }, solid: [{ x: 191, y: 286, w: 30, h: 14 }] },
-  { id: 'arena-4', ax: 254, ay: 252, door: [254, 258], hit: { x: 236, y: 210, w: 36, h: 44 }, solid: [{ x: 239, y: 238, w: 30, h: 14 }] },
-  { id: 'arena-5', ax: 132, ay: 340, door: [132, 346], hit: { x: 114, y: 298, w: 36, h: 44 }, solid: [{ x: 117, y: 326, w: 30, h: 14 }] },
+  { id: 'arena-3', ax: 224, ay: 326, door: [224, 332], hit: { x: 206, y: 284, w: 36, h: 44 }, solid: [{ x: 209, y: 312, w: 30, h: 14 }] },
+  { id: 'arena-4', ax: 262, ay: 238, door: [262, 244], hit: { x: 244, y: 196, w: 36, h: 44 }, solid: [{ x: 247, y: 224, w: 30, h: 14 }] },
+  { id: 'arena-5', ax: 226, ay: 58, door: [226, 64], hit: { x: 208, y: 16, w: 36, h: 44 }, solid: [{ x: 211, y: 44, w: 30, h: 14 }] },
   // o lago de pesca (não tem prédio: o lugar é a água)
   { id: 'lago', ax: 168, ay: 214, door: [168, 197], hit: { x: 148, y: 199, w: 40, h: 22 }, solid: [] },
   { id: 'arvore', ax: 236, ay: 168, door: [236, 175], hit: { x: 218, y: 118, w: 36, h: 52 }, solid: [{ x: 226, y: 158, w: 20, h: 10 }] },
@@ -58,8 +58,8 @@ export const PLACES: PlaceDef[] = [
 export const LAMPS: [number, number][] = [
   [98, 124],
   [122, 124],
-  [92, 228],
-  [128, 228],
+  [84, 262],
+  [196, 92],
   [76, 182],
   [150, 160],
   [190, 232],
@@ -83,14 +83,16 @@ const PATHS: [number, number][][] = [
   [[110, 174], [180, 141]],
   [[110, 114], [80, 120], [44, 135]],
   [[110, 112], [144, 107]],
-  [[110, 174], [110, 214], [80, 246], [78, 274]],
-  [[110, 214], [140, 246], [142, 274]],
   [[110, 174], [148, 200]],
   [[180, 141], [214, 160], [236, 176]],
-  [[148, 200], [196, 236], [206, 306]],
-  [[196, 236], [240, 246], [254, 258]],
-  [[78, 274], [104, 300], [132, 346]],
-  [[142, 274], [126, 300]],
+  // sul: a fenda do Chefão no meio e os portais em volta, na ordem da jornada
+  [[110, 174], [110, 258]],
+  [[110, 214], [80, 248], [64, 288], [62, 322]],
+  [[110, 258], [126, 300], [140, 352]],
+  [[148, 200], [196, 236], [214, 282], [224, 332]],
+  [[196, 236], [240, 240], [262, 244]],
+  // norte: a trilha sobe pela floresta até o Castelo das Nuvens
+  [[180, 141], [192, 108], [210, 82], [226, 64]],
 ];
 
 // ------------------------------------------------------------------
@@ -145,6 +147,10 @@ function scatter(seed: number, n: number, minGap: number, edgeBias: number, avoi
     const y = 30 + Math.floor(r() * (WH - 60));
     if (!onIsland(x - 9, y + 3) || !onIsland(x + 9, y + 3) || !onIsland(x, y + 6) || !onIsland(x, y - 10)) continue;
     if (pathDist(x, y) < 10) continue;
+    // a copa sobe ~30 px: não pode tampar a trilha
+    if (pathDist(x, y - 12) < 9 || pathDist(x, y - 22) < 8) continue;
+    // nem a praça e os enfeites dos portais
+    if (PLACES.some((p) => p.id.startsWith('arena') && Math.hypot((x - p.ax) / 40, (y - p.ay - 6) / 22) < 1)) continue;
     const ex = (x - CX) / RX;
     const ey = (y - CY) / RY;
     if (Math.hypot(ex, ey) < edgeBias && r() > 0.15) continue;
@@ -231,6 +237,56 @@ export function renderIslandBase(): IslandBase {
       p.set(x, y, gap ? 0x5a5078 : (sx % 4 === 1 && y % 3 === 1) ? lighter(base, 0.1) : base);
     }
 
+  // praças dos portais: piso no tema da arena + círculo de runas brilhando
+  const PLAZA: Record<number, { a: Color; b: Color; rune: Color }> = {
+    1: { a: 0xc8b6ff, b: 0xb0a0f0, rune: 0xe6dcff }, // pedra lilás de sonho
+    2: { a: 0xc8b6ff, b: 0xfff0c8, rune: 0xff7a9a }, // tapete xadrez do quarto, metade apodrecida
+    3: { a: 0x8a5a3c, b: 0x6a4430, rune: 0xffb84a }, // assoalho de sótão
+    4: { a: 0x3a7a6a, b: 0x2a5a50, rune: 0x4ae0c8 }, // mármore verde de biblioteca
+    5: { a: 0xf4f0ff, b: 0xd8d0f0, rune: 0xffd870 }, // mármore branco
+  };
+  for (const pl of PLACES) {
+    if (!pl.id.startsWith('arena')) continue;
+    const n = Number(pl.id.split('-')[1]);
+    const c = PLAZA[n];
+    const cx = pl.ax;
+    const cy = pl.ay + 3;
+    const RX = 30;
+    const RY = 12;
+    for (let y = Math.floor(cy - RY - 1); y <= cy + RY + 1; y++)
+      for (let x = Math.floor(cx - RX - 1); x <= cx + RX + 1; x++) {
+        if (!onIsland(x, y)) continue;
+        const d = Math.hypot((x + 0.5 - cx) / RX, (y + 0.5 - cy) / RY);
+        if (d > 1.06) continue;
+        if (d > 1) {
+          p.set(x, y, 0x3a3050);
+          continue;
+        }
+        let col: Color;
+        if (n === 2) {
+          col = (Math.floor(x / 4) + Math.floor(y / 3)) % 2 ? c.a : c.b;
+          if (x - cx > (y - cy) * 0.6) col = mix(col, 0x3a1030, 0.65);
+        } else if (n === 1) col = (Math.floor(x / 5) + Math.floor(y / 4)) % 2 ? c.a : c.b;
+        else if (n === 3) col = Math.floor(y / 3) % 2 ? c.a : c.b;
+        else col = (Math.floor(x / 5) + Math.floor(y / 4)) % 2 ? c.a : c.b;
+        // juntas do piso
+        if (n === 3 ? y % 3 === 2 || (x + Math.floor(y / 3) * 5) % 13 === 0 : n !== 2 && (x % 5 === 0 || y % 4 === 0)) col = darker(col, 0.18);
+        if (n === 2 && Math.abs(x - cx - (y - cy) * 0.6) < 0.8) col = 0xf4ecff;
+        if (d > 0.9) col = darker(col, 0.22);
+        p.set(x, y, col);
+      }
+    // círculo de runas
+    for (let k = 0; k < 64; k++) {
+      const ang = (k / 64) * Math.PI * 2;
+      const x = Math.round(cx + Math.cos(ang) * RX * 0.78);
+      const y = Math.round(cy + Math.sin(ang) * RY * 0.78);
+      if (k % 8 === 0) {
+        p.set(x, y, 0xffffff).set(x - 1, y, c.rune).set(x + 1, y, c.rune).set(x, y - 1, c.rune).set(x, y + 1, c.rune);
+      } else if (k % 2 === 0) p.set(x, y, c.rune);
+    }
+    p.glow(cx, cy, 26, c.rune, 0.28);
+  }
+
   // flores e cogumelos brilhantes
   const FLOWERS = [0xff9fd0, 0xffe27a, 0xc8b6ff, 0xffffff];
   for (let i = 0; i < 70; i++) {
@@ -252,8 +308,6 @@ export function renderIslandBase(): IslandBase {
   for (const [x, y] of LAMPS) p.glow(x, y + 1, 11, WARM, 0.2);
   p.glow(110, 102, 14, WARM, 0.16);
   p.glow(44, 136, 9, WARM, 0.15);
-  p.glow(78, 272, 12, 0xc8b6ff, 0.22);
-  p.glow(142, 272, 12, 0xff7a9a, 0.22);
 
   // laguinho com vitórias-régias e juncos
   for (let y = POND.y - POND.ry - 2; y <= POND.y + POND.ry + 2; y++)
@@ -369,6 +423,7 @@ export function renderIslandBase(): IslandBase {
   const walk = new Uint8Array(gw * gh);
   const solids = [
     ...PLACES.flatMap((pl) => pl.solid),
+    ...PORTAL_DECOR.map((d) => ({ x: d.x - 5, y: d.y - 3, w: 10, h: 4 })),
     ...LAMPS.map(([x, y]) => ({ x: x - 2, y: y - 3, w: 5, h: 4 })),
     ...TREES.map(([x, y]) => ({ x: x - 3, y: y - 3, w: 7, h: 4 })),
     ...BUSHES.map(([x, y]) => ({ x: x - 4, y: y - 3, w: 9, h: 4 })),
@@ -697,37 +752,100 @@ const P_W = 32;
 const P_H = 42;
 const inOpening = (x: number, y: number) => (y >= 17 && y <= 38 && x >= 9 && x <= 22) || Math.hypot(x - 15.5, y - 17) < 7;
 
-export function portalSprite(rune: Color, locked: boolean): Sprite {
+/** cada arena tem um arco com o seu tema (a abertura é sempre a mesma, para o redemoinho encaixar) */
+export function portalSprite(n: number, rune: Color, locked: boolean): Sprite {
   const p = new PixelCanvas(P_W, P_H);
-  const stone = (x: number, y: number) => {
-    const row = Math.floor(y / 3);
-    const mortar = y % 3 === 2 || (x + (row % 2) * 2) % 5 === 0;
-    const base = x < 16 ? 0xa098c0 : 0x7a7298;
-    return mortar ? darker(base, 0.22) : base;
+  const isFrame = (x: number, y: number) => {
+    const d = Math.hypot(x - 15.5, y - 17);
+    return (y < 17 && d < 15 && d >= 7) || (y >= 17 && y < 39 && ((x >= 2 && x <= 8) || (x >= 23 && x <= 29)));
   };
-  // arco
-  for (let y = 0; y < P_H; y++)
-    for (let x = 0; x < P_W; x++) {
-      const d = Math.hypot(x - 15.5, y - 17);
-      const arch = y < 17 && d < 15 && d >= 7;
-      const pillar = y >= 17 && y < 39 && ((x >= 2 && x <= 8) || (x >= 23 && x <= 29));
-      if (arch || pillar) p.set(x, y, stone(x, y));
+  const BLOCKS = [0xf07a8a, 0xf4c85a, 0x7aa8f0, 0x8ad09a];
+  const BOOKS = [0x9a3a4a, 0x3a6a9a, 0x4a8a5a, 0xb8862a, 0x6a4a9a, 0xc85a3a];
+  const color = (x: number, y: number): Color => {
+    const left = x < 16;
+    switch (n) {
+      case 2: {
+        // Quarto de Infância: blocos de brinquedo; a metade do Pesadelo apodrece
+        const rot = x + (y % 3 === 0 ? 1 : 0) > 16 + (y - 26) * 0.3;
+        const pick = (c: Color) => (rot ? mix(c, 0x3a1030, 0.62) : c);
+        // blocos grandes (6 px), cores alternadas sem repetir vizinho
+        const S = 6;
+        const bx = Math.floor((x + 1) / S);
+        const by = Math.floor((y + 3) / S);
+        const c = BLOCKS[(bx * 2 + by * 3) % BLOCKS.length];
+        const ix = (x + 1) % S;
+        const iy = (y + 3) % S;
+        if (ix === S - 1 || iy === S - 1) return pick(darker(c, 0.32));
+        if (ix === 0 || iy === 0) return pick(lighter(c, 0.22));
+        return pick(c);
+      }
+      case 1: {
+        // Cochilo: pedra lilás de sonho
+        const night = false;
+        const row = Math.floor(y / 3);
+        const mortar = y % 3 === 2 || (x + (row % 2) * 2) % 5 === 0;
+        const base = night ? (left ? 0x6a2a52 : 0x4a1a3e) : left ? 0xe0c0f0 : 0xc0a0e0;
+        return mortar ? darker(base, 0.25) : base;
+      }
+      case 3: {
+        // madeira velha de sótão: tábuas com veios
+        const plank = y < 17 ? Math.floor(Math.atan2(y - 17, x - 15.5) * 4) : Math.floor(x / 3);
+        const base = plank % 2 ? 0x8a5a3c : 0x7a4e34;
+        if ((y < 17 ? false : x % 3 === 2) || hash(plank, Math.floor(y / 5)) > 0.85) return darker(base, 0.28);
+        return (x * 7 + y * 3) % 11 === 0 ? lighter(base, 0.12) : base;
+      }
+      case 4: {
+        // livros empilhados (lombadas coloridas com faixa dourada)
+        const band = y < 17 ? Math.floor(Math.hypot(x - 15.5, y - 17)) : Math.floor(y / 3);
+        const c = BOOKS[Math.floor(hash(band, left ? 1 : 2) * BOOKS.length)];
+        const along = y < 17 ? Math.floor(((Math.atan2(y - 17, x - 15.5) + Math.PI) / Math.PI) * 9) : x;
+        if (y >= 17 && y % 3 === 2) return darker(c, 0.35);
+        if (along % 4 === 1 && hash(band, 3) > 0.4) return 0xffd04a;
+        return left ? lighter(c, 0.06) : c;
+      }
+      default: {
+        // mármore branco com veios e friso dourado
+        const vein = vnoise(x / 3, y / 3) > 0.72;
+        const base = left ? 0xf4f0ff : 0xd8d0f0;
+        const d = Math.hypot(x - 15.5, y - 17);
+        if ((y < 17 && (Math.round(d) === 8 || Math.round(d) === 14)) || (y >= 17 && (x === 3 || x === 28))) return 0xffd04a;
+        return vein ? 0xb8b0d8 : base;
+      }
     }
-  // degraus
-  for (let x = 0; x < P_W; x++) {
-    p.set(x, 39, 0xaaa2c8).set(x, 40, 0x8a80a8).set(x, 41, 0x6a6088);
+  };
+  for (let y = 0; y < P_H; y++) for (let x = 0; x < P_W; x++) if (isFrame(x, y)) p.set(x, y, color(x, y));
+  // degraus no tema
+  const STEP: Record<number, [Color, Color, Color]> = {
+    1: [0xe6d8ff, 0xb8a0e0, 0x8a70c0],
+    2: [0xfff0c8, 0x8a5a8a, 0x4a2040],
+    3: [0xa87a54, 0x7a5236, 0x5a3a26],
+    4: [0x7ac8b0, 0x4a8a78, 0x2a5a50],
+    5: [0xffffff, 0xe0d8f4, 0xffd04a],
+  };
+  const st = STEP[n] ?? STEP[1];
+  for (let x = 0; x < P_W; x++) p.set(x, 39, st[0]).set(x, 40, st[1]).set(x, 41, st[2]);
+  // pedra-chave
+  if (n === 5) {
+    // pináculo dourado
+    p.poly([[13, 5], [16, -1], [19, 5]], 0xffd04a);
+    p.rect(14, 2, 4, 3, rune).set(15, 3, 0xffffff);
+  } else if (n === 3) {
+    p.rect(12, 1, 8, 5, 0x5a3a26);
+    p.rect(13, 2, 6, 3, rune).set(15, 3, 0xffffff);
+    // teia no canto
+    for (let i = 0; i < 6; i++) p.set(i, 6 - i, 0xe6e0f0);
+    for (let i = 0; i < 4; i++) p.set(0, 2 + i, 0xe6e0f0).set(i + 1, 1, 0xe6e0f0);
+    p.set(2, 4, 0xe6e0f0).set(3, 3, 0xe6e0f0);
+  } else {
+    p.rect(13, 1, 6, 5, n === 2 ? 0xffffff : n === 4 ? 0x6a4a9a : 0xf4ecff);
+    p.rect(14, 2, 4, 3, rune);
+    p.set(15, 3, 0xffffff);
   }
-  // pedra-chave e runas
-  p.rect(13, 1, 6, 5, 0xc8c0e0);
-  p.rect(14, 2, 4, 3, rune);
-  p.set(15, 3, 0xffffff);
-  for (const y of [22, 28, 34]) {
-    p.set(5, y, rune).set(26, y, rune);
-  }
-  // musgo
-  for (const [x, y] of [[3, 37], [4, 36], [8, 30], [24, 38], [28, 33], [7, 6], [24, 8]] as [number, number][]) p.set(x, y, G_LIGHT).set(x, y + 1, G_BASE);
+  // espinhos no lado do Pesadelo
+  if (n === 2) for (const [x, y] of [[30, 12], [31, 20], [30, 28], [31, 34], [27, 4], [24, 1]] as [number, number][]) p.set(x, y, 0x3a0c2e).set(x + (x > 28 ? 1 : 0), y - 1, 0xff4a7a);
+  // runas brilhando nos pilares
+  for (const y of [22, 28, 34]) p.set(5, y, rune).set(26, y, rune);
   if (locked) {
-    // correntes atravessadas
     for (let i = 0; i < 14; i++) {
       p.set(9 + i, 24 + Math.round(i * 0.4), i % 2 ? 0x8a8a9a : 0xc8c8d8);
       p.set(9 + i, 32 - Math.round(i * 0.4), i % 2 ? 0x8a8a9a : 0xc8c8d8);
@@ -738,7 +856,93 @@ export function portalSprite(rune: Color, locked: boolean): Sprite {
   return sprite(p, 16, 41);
 }
 
-/** redemoinho do sonho dentro do portal (quadros animados) */
+/** enfeites dos lados de cada portal (esquerda/direita), no tema da arena */
+export function portalDecor(n: number, right: boolean): Sprite {
+  const p = new PixelCanvas(16, 20);
+  switch (n) {
+    case 1:
+      if (!right) {
+        // cristal do Sonho
+        p.poly([[8, 1], [12, 8], [8, 19], [4, 8]], 0xc8b6ff);
+        p.poly([[8, 1], [8, 19], [4, 8]], 0xe6dcff);
+        p.set(6, 6, 0xffffff);
+        p.ball(13, 16, 2.5, 3, 0x9a88f0, { shine: false });
+      } else {
+        // travesseiro de nuvem
+        p.ball(8, 14, 7, 4.5, 0xf4ecff, { soft: true });
+        p.ball(3, 11, 2.5, 2, 0xf4ecff, { soft: true, shine: false });
+        p.ball(13, 11, 2.5, 2, 0xf4ecff, { soft: true, shine: false });
+        p.rect(5, 14, 6, 1, 0xc8b6ff);
+        p.star(12, 5, 2, 0xffe27a);
+      }
+      break;
+    case 2:
+      if (!right) {
+        // dois blocos de letra empilhados
+        p.bevel(2, 11, 8, 8, 0xf07a8a, 1).bevel(5, 4, 8, 8, 0x7aa8f0, 1);
+        p.rect(5, 13, 1, 4, 0xffffff).rect(6, 13, 2, 1, 0xffffff).rect(6, 15, 2, 1, 0xffffff).rect(8, 13, 1, 4, 0xffffff);
+        p.rect(8, 6, 1, 4, 0xffffff).rect(9, 6, 2, 1, 0xffffff).rect(9, 8, 2, 1, 0xffffff).rect(9, 10, 2, 1, 0xffffff).set(11, 7, 0xffffff).set(11, 9, 0xffffff);
+      } else {
+        // moita de espinhos com olhos (o lado Pesadelo do quarto)
+        p.ball(8, 13, 7, 6, 0x2a0c24, { shine: false });
+        for (const [x, y] of [[2, 9], [14, 10], [8, 6], [4, 6], [12, 6]] as [number, number][]) p.set(x, y, 0x3a0c2e).set(x, y - 1, 0x5a1a3e);
+        p.rect(5, 12, 2, 1, 0xff3a4a).rect(9, 12, 2, 1, 0xff3a4a);
+      }
+      break;
+    case 3:
+      if (!right) {
+        // baú velho
+        p.bevel(1, 9, 14, 10, 0x8a5a3c, 1);
+        p.ball(8, 9, 7, 3, 0x7a4e34, { shine: false });
+        p.rect(1, 12, 14, 1, 0xc8a27a).rect(7, 11, 2, 3, 0xffd04a);
+      } else {
+        // caixas empilhadas com teia
+        p.bevel(1, 11, 9, 8, 0xc8a27a, 1).bevel(6, 4, 9, 8, 0xb8926a, 1);
+        p.line(2, 12, 8, 17, 0x9a7650).line(7, 5, 13, 10, 0x9a7650);
+        for (let i = 0; i < 4; i++) p.set(15 - i, 4 + i, 0xe6e0f0);
+      }
+      break;
+    case 4:
+      if (!right) {
+        // pilha de livros
+        const C = [0x9a3a4a, 0x3a6a9a, 0x4a8a5a, 0xb8862a, 0x6a4a9a];
+        C.forEach((c, i) => {
+          const w = 10 - (i % 2) * 2;
+          p.rect(3 + (i % 2), 17 - i * 3, w, 3, c);
+          p.rect(3 + (i % 2), 17 - i * 3, w, 1, lighter(c, 0.2));
+          p.set(5 + (i % 2), 18 - i * 3, 0xffd04a);
+        });
+      } else {
+        // castiçal aceso
+        p.rect(7, 8, 2, 10, 0xffd04a).rect(4, 17, 8, 2, 0xc8962a);
+        p.rect(6, 4, 4, 5, 0xfff0c8);
+        p.ball(8, 2, 1.5, 2, 0xffb84a, { shine: false });
+        p.set(8, 1, 0xffffff);
+      }
+      break;
+    default: {
+      // nuvem com coluna dourada
+      p.rect(6, 3, 4, 12, 0xf4f0ff).rect(6, 3, 1, 12, 0xffffff).rect(5, 2, 6, 2, 0xffd04a);
+      p.ball(4, 16, 4, 3, 0xffffff, { soft: true, shine: false });
+      p.ball(11, 16, 4.5, 3, 0xf4ecff, { soft: true, shine: false });
+      p.ball(8, 17, 4, 2.5, 0xffffff, { soft: true, shine: false });
+      if (right) p.set(8, 1, 0xffffff);
+    }
+  }
+  if (NATAL && n !== 5) for (let x = 0; x < 16; x++) for (let y = 0; y < 20; y++) if (p.get(x, y) !== null && p.get(x, y - 1) === null && y > 0) { p.set(x, y, 0xf4f8ff); break; }
+  p.outline(INK);
+  return sprite(p, 8, 19);
+}
+
+/** onde ficam os enfeites (para desenhar e para não deixar andar por cima) */
+export const PORTAL_DECOR: { n: number; right: boolean; x: number; y: number }[] = PLACES.filter((pl) => pl.id.startsWith('arena')).flatMap((pl) => {
+  const n = Number(pl.id.split('-')[1]);
+  return [
+    { n, right: false, x: pl.ax - 24, y: pl.ay - 1 },
+    { n, right: true, x: pl.ax + 24, y: pl.ay - 1 },
+  ];
+});
+
 export function swirlFrames(palettes: Color[][], split: boolean, locked: boolean): HTMLCanvasElement[] {
   const frames: HTMLCanvasElement[] = [];
   for (let f = 0; f < 8; f++) {

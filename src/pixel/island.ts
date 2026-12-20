@@ -14,7 +14,7 @@ export const WH = 410;
 // layout
 // ------------------------------------------------------------------
 
-export type PlaceId = 'casa' | 'correio' | 'loja' | 'missoes' | 'cartas' | 'poco' | 'arena-1' | 'arena-2' | 'arena-3' | 'arena-4' | 'arena-5' | 'expedicao' | 'chefao' | 'arvore';
+export type PlaceId = 'casa' | 'correio' | 'loja' | 'missoes' | 'cartas' | 'poco' | 'arena-1' | 'arena-2' | 'arena-3' | 'arena-4' | 'arena-5' | 'expedicao' | 'chefao' | 'arvore' | 'lago';
 
 export interface Rect {
   x: number;
@@ -50,6 +50,8 @@ export const PLACES: PlaceDef[] = [
   { id: 'arena-3', ax: 206, ay: 300, door: [206, 306], hit: { x: 188, y: 258, w: 36, h: 44 }, solid: [{ x: 191, y: 286, w: 30, h: 14 }] },
   { id: 'arena-4', ax: 254, ay: 252, door: [254, 258], hit: { x: 236, y: 210, w: 36, h: 44 }, solid: [{ x: 239, y: 238, w: 30, h: 14 }] },
   { id: 'arena-5', ax: 132, ay: 340, door: [132, 346], hit: { x: 114, y: 298, w: 36, h: 44 }, solid: [{ x: 117, y: 326, w: 30, h: 14 }] },
+  // o lago de pesca (não tem prédio: o lugar é a água)
+  { id: 'lago', ax: 168, ay: 214, door: [168, 197], hit: { x: 148, y: 199, w: 40, h: 22 }, solid: [] },
   { id: 'arvore', ax: 236, ay: 168, door: [236, 175], hit: { x: 218, y: 118, w: 36, h: 52 }, solid: [{ x: 226, y: 158, w: 20, h: 10 }] },
 ];
 
@@ -615,6 +617,19 @@ export function lampSprite(): Sprite {
   p.poly([[1, 2], [4, 0], [7, 2]], 0x3a3050);
   p.outline(INK);
   return sprite(p, 4, 22);
+}
+
+/** toco da árvore cortada (com anéis) */
+export function stumpSprite(): Sprite {
+  const p = new PixelCanvas(10, 7);
+  p.rect(2, 2, 6, 5, 0x5a3a4a);
+  p.rect(2, 2, 1, 5, 0x7a5266);
+  p.ellipse(5, 2, 3.2, 1.6, 0xc8a27a);
+  p.set(5, 2, 0x8a6a4a).set(4, 2, 0xa8825a);
+  p.set(1, 6, 0x5a3a4a).set(8, 6, 0x5a3a4a);
+  if (NATAL) p.rect(2, 1, 6, 1, 0xf4f8ff);
+  p.outline(INK);
+  return sprite(p, 5, 6);
 }
 
 export function treeSprite(seed: number): Sprite {

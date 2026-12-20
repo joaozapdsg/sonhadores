@@ -434,3 +434,4 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 }
 .b-fan, .b-pile { position: relative; z-index: 1; }
 
+.pc-desc { justify-content: center; align-items: center; text-align: center; font-size: calc(var(--s) * 5px); line-height: 1.1; }

@@ -77,20 +77,21 @@ export function runTutorial(api: TutorialApi): { update: (dt: number) => void; n
 
   const place = () => {
     const st = STEPS[i];
+    const host = api.screen.getBoundingClientRect();
+    // o balão mora sempre logo acima da bandeja (carneirinhos + cartas): nunca cobre o placar
+    // nem a vida da Lamparina inimiga, e não fica pulando de lugar entre um passo e outro
+    const tray = Math.min(api.rect('sheep').top, api.rect('hand').top);
+    bubble.style.bottom = `${host.bottom - tray + 10}px`;
     if (!st?.target) {
       ring.style.display = 'none';
       return;
     }
     const r = api.rect(st.target);
-    const host = api.screen.getBoundingClientRect();
     ring.style.display = 'block';
     ring.style.left = `${r.left - host.left - 6}px`;
     ring.style.top = `${r.top - host.top - 6}px`;
     ring.style.width = `${r.width + 12}px`;
     ring.style.height = `${r.height + 12}px`;
-    // balão do lado oposto ao destaque
-    const low = r.top + r.height / 2 > host.top + host.height * 0.55;
-    bubble.classList.toggle('top', low);
   };
 
   const next = () => {

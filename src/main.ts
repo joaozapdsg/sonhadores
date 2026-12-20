@@ -6,6 +6,7 @@ import { STARTER_DECKS } from './data/decks';
 import { CARDS } from './data/cards';
 import { BOSS_TIERS, addPillow, applyMatch, applyReward, botDecks, playerDecks } from './game/economy';
 import { loadSave, today, writeSave } from './game/save';
+import { grantLevel } from './game/progress';
 import { showApp, type AppNav, type Tab } from './ui/app';
 import { startBattle } from './ui/battleScreen';
 import { showOnboarding } from './ui/onboarding';
@@ -30,6 +31,7 @@ function tutorial(): void {
     (result) => {
       const save = loadSave();
       const rewards = applyMatch(save, { arenaId: 1, winner: result.winner, kos: result.kos, lucidPlayed: result.lucidPlayed, lampDamage: result.lampDamage });
+      for (const l of rewards.levels) grantLevel(save, l);
       save.tutorialDone = true;
       writeSave(save);
       showApp(root, nav, 'jogar', { result, rewards });
@@ -56,6 +58,7 @@ function boss(): void {
       const save = loadSave();
       const dmg = result.bossDamage ?? 0;
       const killed = !!result.bossKilled;
+      if (killed) save.bossKills = (save.bossKills ?? 0) + 1;
       const got: string[] = [];
       if (save.boss.date !== today() || !save.boss.claimed) {
         for (const t of BOSS_TIERS) {
@@ -91,6 +94,7 @@ function play(arenaId: number, demo = false): void {
         lucidPlayed: result.lucidPlayed,
         lampDamage: result.lampDamage,
       });
+      for (const l of rewards.levels) grantLevel(save, l);
       writeSave(save);
       showApp(root, nav, 'jogar', { result, rewards });
     },
@@ -149,7 +153,7 @@ else if (params.has('resultado'))
       lucidPlayed: 1,
       lampDamage: 4800,
     },
-    rewards: { trophyDelta: 30, xp: 20, dust: 40, levelUp: true, pillow: 'plumas', pillowLost: false },
+    rewards: { trophyDelta: 30, xp: 20, dust: 40, levelUp: true, levels: [Number(params.get('nivel')) || 5], pillow: 'plumas', pillowLost: false },
   });
 else if (params.has('arena')) play(Number(params.get('arena')) || 1, params.has('demo'));
 else if (!first.profileDone || params.has('novo')) {

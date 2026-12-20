@@ -117,7 +117,8 @@ export function pixelCard(card: CardDef, opts: PixelCardOptions = {}): HTMLEleme
     bc,
     place(h('div', `pc-name${long}`, card.name), 9, 7, 54, 6),
     place(rows, 8, 39, 56, 29),
-    place(h('div', 'pc-desc', [h('b', '', card.description), ...(card.layerMods ? Object.values(card.layerMods).map((m) => h('span', 'pc-mod', m!.text)) : [h('i', '', card.flavor ?? '')])]), 8, 71, 56, 19),
+    // só o que a carta faz, centralizado (sem texto de história)
+    place(h('div', 'pc-desc', [h('b', '', card.description), ...(card.layerMods ? Object.values(card.layerMods).map((m) => h('span', 'pc-mod', m!.text)) : [])]), 8, 71, 56, 19),
     place(
       h('div', 'pc-foot', `#${String(opts.number ?? 0).padStart(3, '0')}/${String(opts.total ?? 0).padStart(3, '0')} · ${RARITY_NAME[card.rarity]}`),
       4,

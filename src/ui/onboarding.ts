@@ -1,9 +1,7 @@
 import { LOOK_OPTIONS, guardianFrame, randomLook, type Facing, type Look, type LookKey } from '../pixel/guardian';
-import { NATAL, cloudSprite, skyCanvas } from '../pixel/island';
-import { renderScene } from '../pixel/scenery';
+import { NATAL } from '../pixel/island';
+import { dreamWorld, logoCanvas, nightmareWorld, sideWord, tearPoints } from '../pixel/brand';
 import { lampSprite } from '../pixel/battleArt';
-import { INK } from '../pixel/pixel';
-import { unitFrame } from '../pixel/units';
 import { h } from './dom';
 
 // Começo da jornada: título → entrar → criar o Guardião (nome + visual).
@@ -127,18 +125,89 @@ export function lookEditor(look: Look, onChange: () => void): HTMLElement {
   return h('div', 'le', [tabRow, body, dice]);
 }
 
-// ---------------- telas ----------------
-function stageBg(): HTMLElement {
-  const bg = h('div', 'onb-sky');
-  const sky = skyCanvas(140, 300);
-  bg.style.backgroundImage = `url(${sky.toDataURL()})`;
-  return bg;
+// ---------------- o mundo partido (fundo de todas as telas de início) ----------------
+// Duas telas cheias (Sonho em cima, Pesadelo embaixo) recortadas por um rasgo diagonal.
+// O rasgo anda entre as telas: começa todo Sonho, o Pesadelo sobe, e no fim vira a escolha do time.
+
+interface World {
+  el: HTMLElement;
+  /** move o rasgo: altura (%) na esquerda e na direita */
+  split: (yl: number, yr: number, ms?: number) => void;
+  dim: (v: number) => void;
+}
+
+function brandWorld(yl: number, yr: number): World {
+  const W = 140;
+  const H = 304;
+  const dream = h('img', 'bw-layer px-img');
+  dream.src = dreamWorld(W, H).toDataURL();
+  const night = h('img', 'bw-layer px-img');
+  night.src = nightmareWorld(W, H).toDataURL();
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'bw-tear');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  const glow = document.createElementNS(NS, 'polyline');
+  glow.setAttribute('class', 'bw-glow');
+  const edge = document.createElementNS(NS, 'polyline');
+  edge.setAttribute('class', 'bw-edge');
+  svg.append(glow, edge);
+  const shade = h('div', 'bw-shade');
+  const el = h('div', 'bw', [dream, night, svg, shade]);
+  let cur: [number, number] = [yl, yr];
+  const apply = (l: number, r: number) => {
+    const pts = tearPoints(l, r);
+    const path = pts.map(([x, y]) => `${x}% ${y}%`).join(', ');
+    dream.style.clipPath = `polygon(0% -10%, 100% -10%, 100% ${pts[pts.length - 1][1]}%, ${pts.map(([x, y]) => `${x}% ${y}%`).reverse().join(', ')})`;
+    night.style.clipPath = `polygon(${path}, 100% 110%, 0% 110%)`;
+    const line = pts.map(([x, y]) => `${x},${y}`).join(' ');
+    glow.setAttribute('points', line);
+    edge.setAttribute('points', line);
+    cur = [l, r];
+  };
+  apply(yl, yr);
+  let raf = 0;
+  return {
+    el,
+    split: (l, r, ms = 700) => {
+      cancelAnimationFrame(raf);
+      const [l0, r0] = cur;
+      const t0 = performance.now();
+      const step = (now: number) => {
+        const k = Math.min(1, (now - t0) / ms);
+        const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+        apply(l0 + (l - l0) * e, r0 + (r - r0) * e);
+        if (k < 1) raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    },
+    dim: (v) => (shade.style.opacity = String(v)),
+  };
+}
+
+function wordImg(team: Team): HTMLElement {
+  const img = h('img', 'team-word px-img');
+  const c = sideWord(team);
+  img.src = c.toDataURL();
+  img.style.width = `${c.width * 3}px`;
+  img.alt = team === 'sonho' ? 'Sonho' : 'Pesadelo';
+  return img;
+}
+
+function logo(cls = ''): HTMLElement {
+  const img = h('img', 'brand-logo px-img');
+  img.src = logoCanvas().toDataURL();
+  img.alt = 'Sonhadores';
+  return h('div', `brand ${cls}`, [img, h('div', 'brand-tag', [h('span', 'd', 'SONHOS'), h('i'), h('span', 'n', 'PESADELOS')])]);
 }
 
 export type Team = 'sonho' | 'pesadelo';
 
 export function showOnboarding(root: HTMLElement, current: { name: string; look: Look }, onDone: (name: string, look: Look, team: Team) => void): void {
-  const screen = h('div', `screen onb ${NATAL ? 'natal' : ''}`);
+  const world = brandWorld(58, 42);
+  const layer = h('div', 'onb-layer');
+  const screen = h('div', `screen onb ${NATAL ? 'natal' : ''}`, [world.el, layer]);
   root.replaceChildren(screen);
   const look: Look = { ...current.look };
   let stopPreview: (() => void) | null = null;
@@ -146,20 +215,16 @@ export function showOnboarding(root: HTMLElement, current: { name: string; look:
   const go = (fn: () => HTMLElement) => {
     stopPreview?.();
     stopPreview = null;
-    screen.replaceChildren(stageBg(), fn());
+    layer.replaceChildren(fn());
   };
 
-  // 1) título
+  // 1) título: o logo em cima do rasgo
   const title = (): HTMLElement => {
-    const cloud = h('img', 'onb-cloud px-img');
-    cloud.src = cloudSprite(5, 0x8a7ad8).toDataURL();
-    const guard = h('img', 'onb-guard px-img');
-    guard.src = guardianFrame(look, 'down', -1, false).toDataURL();
-    const sheep = h('img', 'onb-sheep px-img');
-    sheep.src = unitFrame('carneirinho', 'player', 'walk', 1, false, INK).toDataURL();
+    world.split(58, 42, 10);
+    world.dim(0.15);
     const wrap = h('div', 'onb-title', [
-      h('div', 'onb-logo', [h('b', '', 'SONHADORES'), h('small', '', NATAL ? 'edição de Natal' : 'cartas, sonhos e pesadelos')]),
-      h('div', 'onb-scene', [cloud, guard, h('span', 'onb-z', 'z'), sheep]),
+      logo('big'),
+      NATAL ? h('div', 'brand-event', 'Edição de Natal') : h('i'),
       h('p', 'onb-tap', 'Toque para começar'),
       h('small', 'onb-ver', 'versão de teste'),
     ]);
@@ -169,74 +234,21 @@ export function showOnboarding(root: HTMLElement, current: { name: string; look:
 
   // 2) entrar
   const login = (): HTMLElement => {
+    world.split(70, 54);
+    world.dim(0.55);
     const guest = h('button', 'btn primary onb-btn', 'Jogar como convidado');
-    const mail = h('button', 'btn onb-btn disabled', [h('span', '', 'Entrar com e-mail'), h('i', 'soon', 'em breve')]);
+    const mail = h('button', 'onb-ghost', [h('span', '', 'Entrar com e-mail'), h('i', 'soon', 'em breve')]);
     guest.addEventListener('click', () => go(create));
-    return h('div', 'onb-panel-wrap', [
-      h('div', 'onb-logo small', [h('b', '', 'SONHADORES')]),
-      h('div', 'pp onb-panel', [
-        h('div', 'ribbon', 'Entrar'),
-        
-        guest,
-        mail,
-        h('p', 'onb-note', 'Seu progresso fica salvo neste aparelho.'),
-      ]),
+    return h('div', 'onb-login', [
+      logo(),
+      h('div', 'onb-actions', [guest, mail, h('p', 'onb-note', 'Seu progresso fica salvo neste aparelho.')]),
     ]);
-  };
-
-  // 4) a história, em quadros (toque para avançar)
-  let chosenName = '';
-  const STORY: { img: () => HTMLCanvasElement; text: string }[] = [
-    { img: () => renderScene('sonho'), text: 'Toda noite, quando as crianças dormem, os sonhos ganham vida.' },
-    { img: () => renderScene('pesadelo'), text: 'Mas alguns sonhos apodrecem e viram Pesadelos, que querem apagar a luz de quem dorme.' },
-    {
-      img: () => {
-        const c = document.createElement('canvas');
-        c.width = 60;
-        c.height = 48;
-        const g = c.getContext('2d')!;
-        g.fillStyle = '#1a1448';
-        g.fillRect(0, 0, 60, 48);
-        g.drawImage(lampSprite('sonho', 'player', false), 6, 6);
-        g.drawImage(guardianFrame(look, 'down', -1, false), 34, 18);
-        return c;
-      },
-      text: 'As Lamparinas protegem cada sono. Você é um Guardião: precisa mantê-las acesas.',
-    },
-  ];
-  const story = (i: number): HTMLElement => {
-    const st = STORY[i];
-    const pic = h('img', 'story-img px-img');
-    pic.src = st.img().toDataURL();
-    const wrap = h('div', 'story', [
-      h('div', 'story-frame', [pic]),
-      h('p', 'story-text', st.text),
-      h('div', 'story-dots', STORY.map((_, k) => h('i', k === i ? 'on' : ''))),
-      h('small', 'onb-tap', 'Toque para continuar'),
-    ]);
-    wrap.addEventListener('click', () => go(() => (i + 1 < STORY.length ? story(i + 1) : teams())), { once: true });
-    return wrap;
-  };
-
-  // 5) escolha do time
-  const teams = (): HTMLElement => {
-    const card = (team: Team) => {
-      const pic = h('img', 'team-img px-img');
-      pic.src = guardianFrame(team === 'sonho' ? look : { ...look, cap: 6, pj: 4 }, 'down', -1, false).toDataURL();
-      const b = h('button', `team-card ${team}`, [
-        pic,
-        h('b', '', team === 'sonho' ? 'Time Sonho' : 'Time Pesadelo'),
-        h('small', '', team === 'sonho' ? 'Proteja, cure e encante.' : 'Assuste, roube e embosque.'),
-        h('em', '', team === 'sonho' ? 'Cartas do Sonho começam no nível 2' : 'Cartas do Pesadelo começam no nível 2'),
-      ]);
-      b.addEventListener('click', () => onDone(chosenName, look, team));
-      return b;
-    };
-    return h('div', 'onb-panel-wrap', [h('div', 'onb-logo small', [h('b', '', 'Escolha seu lado')]), h('div', 'team-row', [card('sonho'), card('pesadelo')]), h('p', 'onb-note', 'Dá para jogar com os dois lados. O time só dá um empurrãozinho.')]);
   };
 
   // 3) criar o Guardião
   const create = (): HTMLElement => {
+    world.split(112, 112, 600);
+    world.dim(0.6);
     const preview = guardianPreview(() => look, 7);
     stopPreview = preview.stop;
     const input = h('input', 'onb-name');
@@ -246,7 +258,7 @@ export function showOnboarding(root: HTMLElement, current: { name: string; look:
     input.autocomplete = 'off';
     input.spellcheck = false;
     const err = h('small', 'onb-err', '');
-    const done = h('button', 'btn primary onb-btn', 'Começar a sonhar');
+    const done = h('button', 'btn primary onb-btn', 'Continuar');
     done.addEventListener('click', () => {
       const name = input.value.trim();
       if (name.length < 2) {
@@ -262,15 +274,80 @@ export function showOnboarding(root: HTMLElement, current: { name: string; look:
       go(() => story(0));
     });
     return h('div', 'onb-create', [
-      h('div', 'pp onb-panel wide', [
-        h('div', 'ribbon', 'Crie seu Guardião'),
-        h('div', 'onb-stage', [preview.el]),
-        input,
-        err,
-        lookEditor(look, () => {}),
-        done,
-      ]),
+      h('div', 'onb-head', [h('small', '', 'Passo 1 de 2'), h('b', '', 'Seu Guardião')]),
+      h('div', 'onb-stage', [preview.el]),
+      h('div', 'onb-sheet', [input, err, lookEditor(look, () => {}), done]),
     ]);
+  };
+
+  // 4) a história: o mesmo mundo, com o rasgo contando a história
+  let chosenName = '';
+  const STORY: { text: string; split: [number, number]; extra?: () => HTMLElement }[] = [
+    { text: 'Toda noite, quando as crianças dormem, os sonhos ganham vida.', split: [112, 112] },
+    { text: 'Mas alguns sonhos apodrecem e viram Pesadelos. Eles querem apagar a luz de quem dorme.', split: [40, 30] },
+    {
+      text: 'As Lamparinas protegem cada sono. Você é o Guardião que as mantém acesas.',
+      split: [56, 44],
+      extra: () => {
+        const lamp = h('img', 'story-lamp px-img');
+        lamp.src = lampSprite('sonho', 'player', false).toDataURL();
+        const guard = h('img', 'story-guard px-img');
+        guard.src = guardianFrame(look, 'down', -1, false).toDataURL();
+        return h('div', 'story-hero', [h('div', 'story-halo'), lamp, guard]);
+      },
+    },
+  ];
+  const story = (i: number): HTMLElement => {
+    const st = STORY[i];
+    world.split(st.split[0], st.split[1], i === 1 ? 1100 : 800);
+    world.dim(st.extra ? 0.5 : 0.05);
+    if (i === 1) screen.classList.add('quake');
+    setTimeout(() => screen.classList.remove('quake'), 900);
+    const wrap = h('div', 'story', [
+      h('div', 'story-bars', STORY.map((_, k) => h('i', k < i ? 'done' : k === i ? 'on' : ''))),
+      st.extra ? st.extra() : h('i'),
+      h('div', 'story-band', [h('p', 'story-text', st.text), h('small', 'story-tap', 'toque para continuar')]),
+    ]);
+    wrap.addEventListener('click', () => go(() => (i + 1 < STORY.length ? story(i + 1) : teams())), { once: true });
+    return wrap;
+  };
+
+  // 5) escolha do lado: cada metade da tela é um botão
+  const teams = (): HTMLElement => {
+    const base: [number, number] = [58, 42];
+    world.split(base[0], base[1]);
+    world.dim(0);
+    let chosen: Team | null = null;
+    const label = (team: Team) =>
+      h('div', `team-label ${team}`, [
+        wordImg(team),
+        h('small', '', team === 'sonho' ? 'Proteja, cure e encante' : 'Assuste, roube e embosque'),
+      ]);
+    const lS = label('sonho');
+    const lP = label('pesadelo');
+    const go2 = h('button', 'btn primary onb-btn team-go', '');
+    const perk = h('small', 'team-perk', '');
+    const confirm = h('div', 'team-confirm', [go2, perk]);
+    const wrap = h('div', 'teams', [h('div', 'teams-head', [h('small', '', 'Passo 2 de 2'), h('b', '', 'Escolha seu lado')]), lS, lP, confirm]);
+    const pick = (t: Team) => {
+      chosen = t;
+      wrap.classList.remove('sonho', 'pesadelo');
+      wrap.classList.add('picked', t);
+      if (t === 'sonho') world.split(80, 68, 500);
+      else world.split(30, 18, 500);
+      go2.textContent = t === 'sonho' ? 'Entrar no Time Sonho' : 'Entrar no Time Pesadelo';
+      perk.textContent = `Suas cartas do ${t === 'sonho' ? 'Sonho' : 'Pesadelo'} começam no nível 2`;
+    };
+    wrap.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('.team-confirm')) return;
+      const r = wrap.getBoundingClientRect();
+      const fx = ((e.clientX - r.left) / r.width) * 100;
+      const fy = ((e.clientY - r.top) / r.height) * 100;
+      const [l, rr] = chosen === 'sonho' ? [80, 68] : chosen === 'pesadelo' ? [30, 18] : base;
+      pick(fy < l + ((rr - l) * fx) / 100 ? 'sonho' : 'pesadelo');
+    });
+    go2.addEventListener('click', () => chosen && onDone(chosenName, look, chosen));
+    return wrap;
   };
 
   go(title);

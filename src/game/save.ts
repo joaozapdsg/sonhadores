@@ -61,6 +61,20 @@ export interface SaveData {
   natalGift: string;
   /** time escolhido no começo da jornada */
   team?: 'sonho' | 'pesadelo';
+  /** insígnias conquistadas (ids, na ordem em que vieram) */
+  badges: string[];
+  /** Apagões causados no total (para insígnias) */
+  kosTotal: number;
+  /** vezes que derrotou o Rei Pesadelo */
+  bossKills: number;
+  /** quando dá para pescar de novo (ms) */
+  fishAt: number;
+  /** peixes pescados (para insígnia) */
+  fishCount: number;
+  /** árvores cortadas: índice → quando foi cortada (ms) */
+  trees: Record<string, number>;
+  /** cortes de hoje (tem limite diário) */
+  chops: { date: string; n: number };
 }
 
 export const today = (): string => {
@@ -101,6 +115,13 @@ function defaults(): SaveData {
     expeditions: [null, null, null],
     boss: { date: '', best: 0, claimed: false },
     natalGift: '',
+    badges: [],
+    kosTotal: 0,
+    bossKills: 0,
+    fishAt: 0,
+    fishCount: 0,
+    trees: {},
+    chops: { date: '', n: 0 },
   };
 }
 

@@ -1,5 +1,5 @@
 import type { PillowKind } from '../game/save';
-import { INK, PixelCanvas, darker, lighter, type Color } from './pixel';
+import { INK, PixelCanvas, darker, lighter, mix, type Color } from './pixel';
 import { NH, NW, renderScene, themed } from './scenery';
 
 // Ícones da interface em pixel art, devolvidos como data URL (para <img>).
@@ -84,35 +84,110 @@ export const checkIcon = () =>
     p.line(1, 6, 4, 9, 0x4ac080).line(4, 9, 9, 3, 0x4ac080);
   });
 
-// ---------------- travesseiros ----------------
+// ---------------- pacotes de sonho ----------------
+// Pacotes de cartas metalizados (os "travesseiros" de antes). A profundidade do sono dá o nível:
+// Cochilo, Soneca, Sono Profundo e Sonho Estrelado.
 
-const PILLOW_COLORS: Record<PillowKind, [Color, Color]> = {
-  fronha: [0xe6dcff, 0xb9a4f5],
-  fofo: [0xbfe0ff, 0x6fb2ff],
-  plumas: [0xe0c8ff, 0xa45cff],
-  estrelado: [0xfff0b0, 0xffc23a],
+const PACK: Record<PillowKind, { body: [Color, Color, Color]; crimp: Color; foil: Color }> = {
+  fronha: { body: [0x8f86c8, 0x6a5fae, 0x4a3f8c], crimp: 0xd6d0f0, foil: 0xe6dcff },
+  fofo: { body: [0x5aa8ff, 0x3a7ee0, 0x2a56b0], crimp: 0xbfe0ff, foil: 0xd8f0ff },
+  plumas: { body: [0xc06cff, 0x8e44e0, 0x5e2aa8], crimp: 0xe8c8ff, foil: 0xf4e0ff },
+  estrelado: { body: [0xffd04a, 0xf0a020, 0xc06a10], crimp: 0xfff0b0, foil: 0xfffbe0 },
 };
+export const PACK_W = 26;
+export const PACK_H = 36;
+/** linha onde o pacote rasga (o topo serrilhado sai inteiro) */
+export const PACK_TEAR = 6;
 
-export const pillowIcon = (kind: PillowKind) =>
-  icon(`pillow-${kind}`, 34, 26, (p) => {
-    const [base, trim] = PILLOW_COLORS[kind];
-    p.ball(16, 13, 14, 9, base, { soft: true });
-    for (const [x, y] of [[3, 5], [29, 5], [3, 21], [29, 21]]) p.ball(x, y, 3, 3, base, { soft: true, shine: false });
-    // costura
-    for (let a = 0; a < Math.PI * 2; a += 0.14) p.set(16 + Math.cos(a) * 11, 13 + Math.sin(a) * 6, trim);
-    if (kind === 'estrelado') {
-      p.star(16, 13, 3, 0xffffff);
-      p.star(9, 10, 2, 0xffffff);
-      p.star(23, 16, 2, 0xffffff);
-    } else if (kind === 'plumas') {
-      for (const [x, y] of [[10, 11], [20, 15], [16, 9]]) p.line(x, y, x + 3, y - 3, 0xffffff).set(x + 1, y - 2, trim);
-    } else if (kind === 'fofo') {
-      p.ball(16, 13, 4, 3, trim, { shine: false });
-      p.set(15, 12, 0xffffff);
-    } else {
-      p.rect(14, 12, 5, 1, trim);
-    }
-  });
+function drawPack(p: PixelCanvas, kind: PillowKind): void {
+  const c = PACK[kind];
+  const W = PACK_W;
+  const H = PACK_H;
+  // corpo com degradê e laterais escurecidas (volume de plástico)
+  p.vgrad(1, 4, W - 2, H - 8, [c.body[0], c.body[1], c.body[2]]);
+  for (let y = 4; y < H - 4; y++) {
+    p.set(1, y, darker(c.body[2], 0.1)).set(W - 2, y, darker(c.body[2], 0.15));
+    p.set(2, y, lighter(c.body[0], 0.12));
+  }
+  // serrilhado de cima e de baixo (o "crimp" do pacote)
+  for (const [y0, top] of [[0, true], [H - 4, false]] as [number, boolean][]) {
+    p.rect(0, y0, W, 4, c.crimp);
+    for (let x = 0; x < W; x += 2) p.rect(x, y0 + 1, 1, 2, darker(c.crimp, 0.14));
+    for (let x = 1; x < W; x += 2) p.set(x, top ? y0 : y0 + 3, null);
+  }
+  // picote: onde o dedo rasga
+  for (let x = 2; x < W - 2; x += 2) p.set(x, PACK_TEAR, lighter(c.body[0], 0.3));
+  // faixa de foil na diagonal
+  for (let y = 4; y < 15; y++) {
+    const x = Math.round(W * 0.95 - y * 0.55);
+    for (let k = 0; k < 3; k++) if (x + k > 2 && x + k < W - 2) p.set(x + k, y, mix(c.body[Math.min(2, Math.floor((y / H) * 3))], c.foil, k === 1 ? 0.75 : 0.45));
+  }
+  // emblema no centro, dentro de um medalhão
+  const cx = 13;
+  const cy = 17;
+  p.ellipse(cx, cy, 7.5, 7.5, darker(c.body[2], 0.35));
+  p.ellipse(cx, cy, 6.5, 6.5, 0x1c1440);
+  if (kind === 'fronha') {
+    // lua crescente
+    p.ellipse(cx, cy, 4.5, 4.5, 0xffe9a8);
+    p.ellipse(cx + 2, cy - 1, 4, 4, 0x1c1440);
+    p.set(cx - 3, cy - 1, 0xffffff);
+  } else if (kind === 'fofo') {
+    // nuvem com lua
+    p.ellipse(cx + 2, cy - 2, 2.5, 2.5, 0xffe9a8);
+    p.ball(cx - 2, cy + 1, 3, 2.5, 0xf1eaff, { soft: true, shine: false });
+    p.ball(cx + 2, cy + 2, 3, 2.2, 0xf1eaff, { soft: true, shine: false });
+    p.rect(cx - 4, cy + 2, 8, 2, 0xf1eaff);
+  } else if (kind === 'plumas') {
+    // pena
+    p.line(cx - 3, cy + 4, cx + 3, cy - 4, 0xffffff);
+    p.line(cx - 2, cy + 4, cx + 3, cy - 3, 0xe0c8ff);
+    p.line(cx - 1, cy + 1, cx - 1, cy - 2, 0xe0c8ff).line(cx + 1, cy - 1, cx + 2, cy + 1, 0xe0c8ff);
+    p.line(cx - 4, cy + 5, cx - 2, cy + 3, 0x9a6a48);
+  } else {
+    // estrela grande
+    p.poly(
+      Array.from({ length: 10 }, (_, i) => {
+        const a = -Math.PI / 2 + (Math.PI / 5) * i;
+        const r = i % 2 === 0 ? 5.2 : 2.3;
+        return [cx + 0.5 + Math.cos(a) * r, cy + 0.6 + Math.sin(a) * r] as [number, number];
+      }),
+      0xffe14d,
+    );
+    p.set(cx - 1, cy - 1, 0xffffff).set(cx, cy - 2, 0xffffff);
+  }
+  // estrelinhas e a faixa de baixo
+  p.star(5, 9, 1, c.foil).star(21, 25, 1, c.foil).star(20, 10, kind === 'estrelado' ? 2 : 1, 0xffffff);
+  p.rect(3, 26, W - 6, 4, darker(c.body[2], 0.3));
+  p.rect(3, 26, W - 6, 1, darker(c.body[2], 0.1));
+  // fileira de estrelinhas na faixa (uma por "nível" do pacote)
+  const n = { fronha: 1, fofo: 2, plumas: 3, estrelado: 4 }[kind];
+  for (let i = 0; i < n; i++) p.star(13 - (n - 1) * 2.5 + i * 5, 28, 2, i === 0 && kind === 'estrelado' ? 0xffffff : c.foil);
+}
+
+/** ícone do pacote (data URL) — o nome antigo continua para não mexer em tudo */
+export const pillowIcon = (kind: PillowKind) => icon(`pack-${kind}`, PACK_W, PACK_H, (p) => drawPack(p, kind));
+
+/** o pacote em duas partes para rasgar: topo serrilhado e corpo (mesma largura, com contorno) */
+export function packParts(kind: PillowKind): { top: HTMLCanvasElement; body: HTMLCanvasElement; w: number; h: number } {
+  const p = new PixelCanvas(PACK_W + 2, PACK_H + 2);
+  p.ox = 1;
+  p.oy = 1;
+  drawPack(p, kind);
+  p.ox = 0;
+  p.oy = 0;
+  p.outline(INK);
+  const full = p.toCanvas();
+  const cut = PACK_TEAR + 1;
+  const slice = (y: number, hh: number) => {
+    const c = document.createElement('canvas');
+    c.width = full.width;
+    c.height = hh;
+    c.getContext('2d')!.drawImage(full, 0, y, full.width, hh, 0, 0, full.width, hh);
+    return c;
+  };
+  return { top: slice(0, cut), body: slice(cut, full.height - cut), w: full.width, h: full.height };
+}
 
 // ---------------- abas ----------------
 
@@ -221,3 +296,64 @@ export function skyBackdrop(): string {
   }
   return skyUrl;
 }
+
+// ---------------- insígnias e estrela de nível ----------------
+
+const EMBLEMS: Record<string, string[]> = {
+  estrela: ['...#...', '..###..', '#######', '.#####.', '..###..', '.##.##.', '#.....#'],
+  trofeu: ['#######', '#.###.#', '.#####.', '..###..', '...#...', '..###..', '.#####.'],
+  lua: ['..###..', '.##....', '##.....', '##.....', '##.....', '.##....', '..###..'],
+  gema: ['.#####.', '##.#.##', '#######', '.#####.', '..###..', '...#...', '.......'],
+  espada: ['......#', '.....#.', '....#..', '#..#...', '.##....', '.##....', '#..#...'],
+  caveira: ['.#####.', '#######', '#..#..#', '#######', '.##.##.', '..###..', '.#.#.#.'],
+  sol: ['#..#..#', '.#####.', '.#####.', '#######', '.#####.', '.#####.', '#..#..#'],
+  coroa: ['#..#..#', '##.#.##', '#######', '#######', '#######', '.......', '#######'],
+  nuvem: ['.......', '..##...', '.####..', '.######', '#######', '#######', '.......'],
+  olho: ['.......', '..###..', '.#...#.', '#..#..#', '.#...#.', '..###..', '.......'],
+  chama: ['...#...', '..##...', '..###.#', '.#####.', '###.###', '##...##', '.#####.'],
+  coracao: ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...', '.......'],
+};
+
+const TIER_METAL: Record<string, { rim: Color; face: Color; ribbon: [Color, Color] }> = {
+  bronze: { rim: 0xd08a4a, face: 0x7a4626, ribbon: [0xe0485a, 0x9a2438] },
+  prata: { rim: 0xe0e6f4, face: 0x5a6688, ribbon: [0x4a8aff, 0x2a52b0] },
+  ouro: { rim: 0xffd04a, face: 0x8a5a14, ribbon: [0xa45cff, 0x6a2ab8] },
+  sonho: { rim: 0xffb8e8, face: 0x4a2a8a, ribbon: [0x5ad8ff, 0xff7ab0] },
+};
+
+/** medalha de insígnia: fita em V em cima, medalhão com aro de metal e o emblema */
+export const badgeIcon = (tier: string, emblem: string) =>
+  icon(`badge-${tier}-${emblem}`, 22, 30, (p) => {
+    const m = TIER_METAL[tier] ?? TIER_METAL.bronze;
+    // fita
+    p.poly([[4, 0], [10, 0], [12, 12], [8, 10], [6, 13]], m.ribbon[0]);
+    p.poly([[12, 0], [18, 0], [16, 13], [14, 10], [10, 12]], m.ribbon[1]);
+    p.rect(4, 0, 6, 1, lighter(m.ribbon[0], 0.2)).rect(12, 0, 6, 1, lighter(m.ribbon[1], 0.2));
+    // medalhão
+    p.ellipse(11, 19.5, 10, 10, darker(m.rim, 0.25));
+    p.ellipse(11, 19, 10, 9.6, m.rim);
+    p.ellipse(11, 19, 7.6, 7.4, darker(m.rim, 0.35));
+    p.ellipse(11, 19, 7, 6.8, m.face);
+    // brilho do aro
+    p.set(4, 14, 0xffffff).set(5, 13, lighter(m.rim, 0.3)).set(6, 12, lighter(m.rim, 0.3));
+    // emblema com sombra
+    const e = EMBLEMS[emblem] ?? EMBLEMS.estrela;
+    for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) if (e[y][x] === '#') p.set(8 + x, 17 + y, darker(m.face, 0.4));
+    for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) if (e[y][x] === '#') p.set(8 + x, 16 + y, y < 2 ? 0xffffff : lighter(m.rim, 0.25));
+  });
+
+/** estrela grande do nível do Guardião (o número vai por cima, em HTML) */
+export const levelStarIcon = () =>
+  icon('level-star', 34, 34, (p) => {
+    const pts = (r1: number, r2: number, cx = 16.5, cy = 17.5) =>
+      Array.from({ length: 10 }, (_, i) => {
+        const a = -Math.PI / 2 + (Math.PI / 5) * i;
+        const r = i % 2 === 0 ? r1 : r2;
+        return [cx + Math.cos(a) * r, cy + Math.sin(a) * r] as [number, number];
+      });
+    p.poly(pts(17, 8.2, 16.5, 18.5), 0xc06a10);
+    p.poly(pts(17, 8.2), 0xffc93c);
+    p.poly(pts(13, 6.4), 0xffe27a);
+    p.poly(pts(9, 4.6, 16.5, 18.5), 0xf0a020);
+    p.set(10, 9, 0xffffff).set(11, 10, 0xffffff).set(9, 15, 0xfff6c2);
+  });

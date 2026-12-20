@@ -24,10 +24,10 @@ export interface PillowDef {
 }
 
 export const PILLOWS: Record<PillowKind, PillowDef> = {
-  fronha: { kind: 'fronha', name: 'Fronha Simples', hours: 3, dust: [60, 100], copies: 4, color: 0xd9ccf5 },
-  fofo: { kind: 'fofo', name: 'Travesseiro Fofo', hours: 8, dust: [150, 220], copies: 8, guarantee: 'rara', color: 0x8fc0ff },
-  plumas: { kind: 'plumas', name: 'Travesseiro de Plumas', hours: 12, dust: [300, 420], copies: 14, guarantee: 'epica', gems: [2, 6], color: 0xc58bff },
-  estrelado: { kind: 'estrelado', name: 'Travesseiro Estrelado', hours: 24, dust: [700, 900], copies: 24, guarantee: 'epica', gems: [8, 15], color: 0xffd24a },
+  fronha: { kind: 'fronha', name: 'Pacote Cochilo', hours: 3, dust: [60, 100], copies: 4, color: 0xd9ccf5 },
+  fofo: { kind: 'fofo', name: 'Pacote Soneca', hours: 8, dust: [150, 220], copies: 8, guarantee: 'rara', color: 0x8fc0ff },
+  plumas: { kind: 'plumas', name: 'Pacote Sono Profundo', hours: 12, dust: [300, 420], copies: 14, guarantee: 'epica', gems: [2, 6], color: 0xc58bff },
+  estrelado: { kind: 'estrelado', name: 'Pacote Sonho Estrelado', hours: 24, dust: [700, 900], copies: 24, guarantee: 'epica', gems: [8, 15], color: 0xffd24a },
 };
 
 /** custo em gemas para abrir agora: 1 gema a cada 10 min restantes (mín. 5) */
@@ -48,6 +48,8 @@ export function dropPool(trophies: number): CardDef[] {
   return ALL_CARDS.filter((c) => (c.event ? eventActive(c.event) : cardUnlocked(c, trophies, ARENAS)));
 }
 
+const PACK_KINDS: Record<PillowKind, number> = { fronha: 2, fofo: 3, plumas: 4, estrelado: 5 };
+
 export function rollPillow(kind: PillowKind, trophies = 0): Reward {
   const def = PILLOWS[kind];
   const pool = dropPool(trophies);
@@ -61,11 +63,13 @@ export function rollPillow(kind: PillowKind, trophies = 0): Reward {
     picks.set(c.id, n);
     left -= n;
   }
-  // até 3 cartas diferentes, pesando comuns
+  // cartas diferentes por pacote (mais variedade = mais cartas para virar), pesando comuns
   const weighted = pool.flatMap((c) => Array(c.rarity === 'comum' ? 6 : c.rarity === 'rara' ? 3 : 1).fill(c) as CardDef[]);
-  const kinds = Math.min(3, left);
+  const kinds = Math.min(PACK_KINDS[kind], left);
   for (let i = 0; i < kinds && left > 0; i++) {
-    const c = weighted[Math.floor(Math.random() * weighted.length)];
+    let c = weighted[Math.floor(Math.random() * weighted.length)];
+    // evita repetir carta quando ainda há outras
+    for (let tries = 0; tries < 6 && picks.has(c.id); tries++) c = weighted[Math.floor(Math.random() * weighted.length)];
     const n = i === kinds - 1 ? left : Math.max(1, Math.floor(left / (kinds - i)) + rnd(-1, 1));
     picks.set(c.id, (picks.get(c.id) ?? 0) + Math.min(n, left));
     left -= Math.min(n, left);
@@ -106,12 +110,12 @@ export const anyUnlocking = (s: SaveData) => s.pillows.some((p) => p && p.readyA
 
 export const BOM_DIA: { label: string; reward: Reward | { pillow: PillowKind } }[] = [
   { label: '100 Poeira', reward: { dust: 100, gems: 0, cards: [] } },
-  { label: 'Fronha', reward: { pillow: 'fronha' } },
+  { label: 'Cochilo', reward: { pillow: 'fronha' } },
   { label: '10 Gemas', reward: { dust: 0, gems: 10, cards: [] } },
   { label: '200 Poeira', reward: { dust: 200, gems: 0, cards: [] } },
-  { label: 'Fofo', reward: { pillow: 'fofo' } },
+  { label: 'Soneca', reward: { pillow: 'fofo' } },
   { label: '20 Gemas', reward: { dust: 0, gems: 20, cards: [] } },
-  { label: 'Plumas', reward: { pillow: 'plumas' } },
+  { label: 'Profundo', reward: { pillow: 'plumas' } },
 ];
 
 export const bomDiaAvailable = (s: SaveData) => s.bomDia.last !== today();
@@ -265,12 +269,14 @@ export interface MatchRewards {
   xp: number;
   dust: number;
   levelUp: boolean;
+  /** níveis alcançados nesta partida (para a cerimônia) */
+  levels: number[];
   pillow: PillowKind | null;
   pillowLost: boolean;
 }
 
 export function applyMatch(s: SaveData, r: MatchReport): MatchRewards {
-  const out: MatchRewards = { trophyDelta: 0, xp: 0, dust: 0, levelUp: false, pillow: null, pillowLost: false };
+  const out: MatchRewards = { trophyDelta: 0, xp: 0, dust: 0, levelUp: false, levels: [], pillow: null, pillowLost: false };
   const night = tonight();
   if (r.winner === 'player') {
     out.trophyDelta = TROPHY_WIN;
@@ -301,13 +307,14 @@ export function applyMatch(s: SaveData, r: MatchReport): MatchRewards {
   while (s.xp >= xpToNext(s.level)) {
     s.xp -= xpToNext(s.level);
     s.level++;
-    s.gems += 10;
+    out.levels.push(s.level);
     out.levelUp = true;
   }
   if (s.daily.date !== today()) s.daily = { date: today(), battles: 0, wins: 0, kos: 0, lucid: 0, lampDamage: 0, claimed: [] };
   s.daily.battles++;
   if (r.winner === 'player') s.daily.wins++;
   s.daily.kos += r.kos;
+  s.kosTotal = (s.kosTotal ?? 0) + r.kos;
   s.daily.lucid += r.lucidPlayed;
   s.daily.lampDamage += r.lampDamage;
   return out;
@@ -324,7 +331,7 @@ export const NIGHTS: Night[] = [
   { id: 'fadas', name: 'Noite das Fadas', desc: 'Suas tropas voadoras com +15% de vida e dano' },
   { id: 'carneirinhos', name: 'Noite dos Carneirinhos', desc: 'Poeira em triplo nas partidas' },
   { id: 'estrelada', name: 'Noite Estrelada', desc: 'Seus feitiços com +20% de dano' },
-  { id: 'lua', name: 'Lua Cheia', desc: 'Travesseiros abrem na metade do tempo' },
+  { id: 'lua', name: 'Lua Cheia', desc: 'Pacotes ficam prontos na metade do tempo' },
   { id: 'pesadelo', name: 'Noite do Pesadelo', desc: 'Suas cartas do Pesadelo com +10% de vida e dano' },
   { id: 'lucida', name: 'Noite Lúcida', desc: 'Suas Lúcidas com +15% de vida e dano' },
   { id: 'calma', name: 'Noite Calma', desc: 'XP em dobro nas partidas' },
@@ -366,6 +373,6 @@ export function expeditionReward(s: SaveData, cardId: string, hours: number): Re
 
 export const BOSS_TIERS = [
   { dmg: 2500, label: '150 Poeira', reward: { dust: 150, gems: 0, cards: [] } as Reward },
-  { dmg: 5500, label: 'Travesseiro de Plumas', pillow: 'plumas' as PillowKind },
-  { dmg: Infinity, label: 'Travesseiro Estrelado + 20 Gemas', pillow: 'estrelado' as PillowKind, gems: 20 },
+  { dmg: 5500, label: 'Pacote Sono Profundo', pillow: 'plumas' as PillowKind },
+  { dmg: Infinity, label: 'Pacote Sonho Estrelado + 20 Gemas', pillow: 'estrelado' as PillowKind, gems: 20 },
 ];

@@ -25,7 +25,7 @@ import {
   type Reward,
 } from '../game/economy';
 import { loadSave, resetSave, today, writeSave, type PillowKind, type SaveData } from '../game/save';
-import { lockIcon, checkIcon, dustIcon, gemIcon, pillowIcon, starIcon, tabIcon, trophyIcon } from '../pixel/icons';
+import { badgeIcon, levelStarIcon, lockIcon, checkIcon, dustIcon, gemIcon, pillowIcon, starIcon, tabIcon, trophyIcon } from '../pixel/icons';
 import { guardianPortrait } from '../pixel/guardian';
 import { unitFrame } from '../pixel/units';
 import { NATAL, type PlaceId } from '../pixel/island';
@@ -33,10 +33,12 @@ import type { Layer } from '../sim/types';
 import type { BattleResult } from './battleScreen';
 import { h } from './dom';
 import { IslandView, type IslandLabel } from './island';
-import { burst, confetti, countUp, upgradeCeremony } from './celebrate';
+import { badgeCeremony, burst, confetti, countUp, levelUpCeremony, upgradeCeremony } from './celebrate';
+import { BADGES, CHOP_XP, FISH_COOLDOWN_MS, RANKS as RANKS_LIST, addXp, checkBadges, chopsLeft, levelReward, rankIndex, rankOf, rollCatch, stumpsNow } from '../game/progress';
+import { openPack } from './packOpen';
 import { getPrefs, playMusic, setPrefs, sfx } from '../audio/sound';
 import { guardianPreview, lookEditor } from './onboarding';
-import { TIER_NAME, cardInfo, pixelCard, pixelMini } from './pixelCard';
+import { TIER_NAME, pixelCard, pixelMini } from './pixelCard';
 import { tierOf } from '../pixel/cardRender';
 
 export type Tab = 'loja' | 'cartas' | 'jogar' | 'missoes' | 'perfil';
@@ -91,8 +93,9 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
   const gemChip = h('button', 'chip gem', [img(gemIcon()), gemsEl, h('span', 'chip-plus', '+')]);
   gemChip.addEventListener('click', () => go('loja'));
   const avatarImg = img(guardianPortrait(s.look));
+  const topFrame = h('div', 'avatar-frame ranked', [avatarImg]);
   const top = h('header', 'app-top', [
-    h('div', 'top-me', [h('div', 'avatar-frame', [avatarImg]), lvlEl, h('div', 'top-me-text', [nameEl, h('div', 'xp-bar', [xpFill])])]),
+    h('div', 'top-me', [topFrame, lvlEl, h('div', 'top-me-text', [nameEl, h('div', 'xp-bar', [xpFill])])]),
     h('div', 'top-money', [gemChip, h('div', 'chip dust', [img(dustIcon()), dustEl])]),
   ]);
 
@@ -114,6 +117,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     lvlEl.textContent = String(s.level);
     nameEl.textContent = s.name;
     avatarImg.src = guardianPortrait(s.look);
+    topFrame.style.setProperty('--rank', rankOf(s.level).color);
     xpFill.style.width = `${(s.xp / xpToNext(s.level)) * 100}%`;
     // bolinhas de aviso nas abas
     const missionsReady = todaysMissions().some((m) => s.daily[m.stat] >= m.goal && !s.daily.claimed.includes(m.id));
@@ -189,49 +193,61 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     });
   }
 
-  /** abre um travesseiro: chacoalha, estoura e revela o que veio dentro */
+  /** depois de algo bom: cerimônia de nível (se subiu) e das insígnias novas, uma atrás da outra */
+  function celebrate(levels: number[] = [], then: () => void = () => {}): void {
+    const badges = () => {
+      const got = checkBadges(s);
+      if (got.length) save();
+      badgeCeremony(
+        modalLayer,
+        got.map((b) => ({ icon: badgeIcon(b.tier, b.icon), name: b.name, desc: b.desc, tier: b.tier })),
+        () => {
+          syncTop();
+          if (current === 'perfil') profilePage();
+          then();
+        },
+      );
+    };
+    if (!levels.length) return badges();
+    const to = Math.max(...levels);
+    const from = Math.min(...levels) - 1;
+    let gems = 0;
+    let dust = 0;
+    const packs: { icon: string; name: string }[] = [];
+    for (const l of levels) {
+      const r = levelReward(l);
+      gems += r.gems;
+      dust += r.dust;
+      if (r.pack) packs.push({ icon: pillowIcon(r.pack), name: PILLOWS[r.pack].name.replace('Pacote ', '') });
+    }
+    const rk = rankOf(to);
+    levelUpCeremony(
+      modalLayer,
+      {
+        from,
+        to,
+        gems,
+        dust,
+        packs,
+        rank: rankIndex(to) > rankIndex(from) ? { name: rk.name, color: rk.color, portrait: guardianPortrait(s.look) } : undefined,
+        icons: { star: levelStarIcon(), gem: gemIcon(), dust: dustIcon() },
+      },
+      badges,
+    );
+  }
+
+  /** abre um Pacote de Sonho: rasga, vira as cartas uma a uma e mostra o resumo */
   function openPillow(kind: PillowKind, reward: Reward = rollPillow(kind, s.trophies)): void {
-    const wasShiny = new Set(Object.keys(s.cards).filter((id) => s.cards[id].shiny));
+    const snap = () => Object.fromEntries(reward.cards.map((c) => [c.id, { level: s.cards[c.id].level, copies: s.cards[c.id].copies, shiny: !!s.cards[c.id].shiny }]));
+    const before = snap();
     applyReward(s, reward);
     save();
-    syncTop();
-    const big = img(pillowIcon(kind), 'pillow-big');
-    const stage = h('div', 'open-stage', [big, h('p', 'open-hint', 'Toque para abrir')]);
-    const close = modal(PILLOWS[kind].name, [stage], 'open-modal');
-    let opened = false;
-    const shakeT = window.setInterval(() => sfx('pillowShake', 0.3), 500);
-    stage.addEventListener('click', () => {
-      if (opened) return;
-      opened = true;
-      window.clearInterval(shakeT);
-      sfx('pillowBurst');
-      big.classList.add('burst');
-      setTimeout(() => {
-        const items: HTMLElement[] = [];
-        if (reward.dust) items.push(h('div', 'loot money', [img(dustIcon()), h('b', '', `+${reward.dust}`), h('small', '', 'Poeira')]));
-        if (reward.gems) items.push(h('div', 'loot money', [img(gemIcon()), h('b', '', `+${reward.gems}`), h('small', '', 'Gemas')]));
-        let gotShiny = false;
-        for (const c of reward.cards) {
-          const first = c.shiny && !wasShiny.has(c.id);
-          if (first) gotShiny = true;
-          items.push(h('div', `loot card ${first ? 'shiny' : ''}`, [pixelMini(CARDS[c.id], s.cards[c.id].level, !!c.shiny), h('b', 'loot-n', `×${c.copies}`), first ? h('span', 'loot-shiny', 'BRILHANTE!') : h('i')]));
-        }
-        if (gotShiny) {
-          setTimeout(() => {
-            const stop = confetti(modalLayer, 90);
-            sfx('levelup');
-            setTimeout(stop, 5000);
-          }, 400);
-        }
-        items.forEach((it, i) => (it.style.animationDelay = `${i * 0.12}s`));
-        const ok = h('button', 'btn primary', 'Pegar');
-        ok.addEventListener('click', () => {
-          close();
-          if (current === 'jogar') refreshHome();
-          else renderPage();
-        });
-        stage.replaceChildren(h('div', 'loot-grid', items), ok);
-      }, 650);
+    const after = snap();
+    openPack(modalLayer, kind, reward, before, after, () => {
+      syncTop();
+      celebrate();
+      if (current === 'jogar') refreshHome();
+      else renderPage();
     });
   }
 
@@ -249,7 +265,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       ]);
     });
     const btn = h('button', `btn primary ${can ? '' : 'disabled'}`, can ? 'Pegar' : 'Volte amanhã');
-    const close = modal('Travesseiro do Bom Dia', [h('div', 'bd-grid', cells), btn], '', onClose);
+    const close = modal('Presente do Bom Dia', [h('div', 'bd-grid', cells), btn], '', onClose);
     btn.addEventListener('click', () => {
       if (!can) return close();
       const d = BOM_DIA[dayIdx];
@@ -283,7 +299,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     const count = s.pillows.filter(Boolean).length;
     labels.casa = {
       text: 'Casa',
-      sub: ready ? 'Travesseiro pronto!' : opening ? `abrindo · ${fmtTime(opening.readyAt! - Date.now())}` : count ? `${count} travesseiro${count > 1 ? 's' : ''}` : 'Travesseiros',
+      sub: ready ? 'Pacote pronto!' : opening ? `abrindo · ${fmtTime(opening.readyAt! - Date.now())}` : count ? `${count} pacote${count > 1 ? 's' : ''}` : 'Pacotes',
       alert: ready || (count > 0 && !anyUnlocking(s)),
     };
     if (bomDiaAvailable(s)) labels.correio = { text: 'Bom Dia!', alert: true };
@@ -300,6 +316,8 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     labels.expedicao = { text: 'Expedições', sub: expDone ? `${expDone} voltou!` : expOut ? `${expOut} viajando` : undefined, alert: expDone > 0 || expOut + expDone < 3 };
     const bossToday = s.boss.date === today() && s.boss.claimed;
     labels.chefao = { text: 'Rei Pesadelo', sub: bossToday ? 'volte amanhã' : 'Chefão', alert: !bossToday };
+    const fishWait = (s.fishAt ?? 0) - Date.now();
+    labels.lago = { text: 'Lago', sub: fishWait > 0 ? `peixes em ${fmtTime(fishWait)}` : 'Pescar', alert: fishWait <= 0 };
     if (NATAL) {
       const gift = s.natalGift !== today();
       labels.arvore = { text: 'Árvore de Natal', sub: gift ? 'presente!' : 'Feliz Natal', alert: gift };
@@ -309,6 +327,8 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       mailFlag: bomDiaAvailable(s),
       boardAlert: missionsReady(),
       lockedArenas: ARENAS.filter((ar) => s.trophies < ar.trophies).map((ar) => ar.id),
+      stumps: stumpsNow(s),
+      fishReadyAt: s.fishAt ?? 0,
     };
   }
 
@@ -325,6 +345,42 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     bedRefresh?.();
     refreshIsland();
     syncTop();
+  }
+
+  /** fisgou no lago: sorteia o que veio e mostra */
+  function fished(): void {
+    s.fishAt = Date.now() + FISH_COOLDOWN_MS;
+    s.fishCount = (s.fishCount ?? 0) + 1;
+    const c = rollCatch(s.trophies);
+    if (c.kind === 'card') {
+      const r = c.reward;
+      const snap = () => Object.fromEntries(r.cards.map((x) => [x.id, { level: s.cards[x.id].level, copies: s.cards[x.id].copies, shiny: !!s.cards[x.id].shiny }]));
+      const before = snap();
+      applyReward(s, r);
+      save();
+      openPack(modalLayer, 'fofo', r, before, snap(), () => {
+        syncTop();
+        refreshHome();
+        celebrate();
+      }, { title: 'Você pescou!', direct: true });
+      return;
+    }
+    save();
+    refreshHome();
+    showReward(c.kind === 'dust' ? 'Você pescou!' : 'Uma gema no anzol!', { dust: c.kind === 'dust' ? c.amount : 0, gems: c.kind === 'gems' ? c.amount : 0, cards: [] }, () => celebrate());
+  }
+
+  /** cortou uma árvore: XP (com limite por dia) */
+  function chopped(i: number): number | null {
+    if (chopsLeft(s) <= 0) return null;
+    s.chops.n++;
+    s.trees = { ...(s.trees ?? {}), [i]: Date.now() };
+    const levels = addXp(s, CHOP_XP);
+    save();
+    syncTop();
+    if (levels.length) setTimeout(() => celebrate(levels), 700);
+    else if (chopsLeft(s) === 0) toast('Último corte de hoje. As árvores descansam até amanhã.');
+    return CHOP_XP;
   }
 
   function enterPlace(id: PlaceId): void {
@@ -357,7 +413,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       updatePillowTimers();
     };
     bedRefresh();
-    modal('Travesseiros', [body], 'bed-modal', () => {
+    modal('Pacotes', [body], 'bed-modal', () => {
       bedRefresh = null;
       onClose?.();
     });
@@ -367,7 +423,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     island?.destroy();
     const st = islandState();
     lastIslandKey = JSON.stringify(st);
-    island = new IslandView({ ...st, look: s.look, intro: !introDone, spawn: spawnNext, onEnter: enterPlace, onGuardian: () => go('perfil') });
+    island = new IslandView({ ...st, look: s.look, intro: !introDone, spawn: spawnNext, onEnter: enterPlace, onGuardian: () => go('perfil'), onFish: fished, onChop: chopped });
     introDone = true;
     spawnNext = undefined;
 
@@ -420,18 +476,18 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
   function pillowSlot(p: SaveData['pillows'][number], i: number): HTMLElement {
     if (!p) return h('div', 'pillow-slot empty', [img(pillowIcon('fronha'), 'ghost'), h('small', '', 'Vazio'), h('i', '', 'Vença p/ ganhar')]);
     const def = PILLOWS[p.kind];
-    const el = h('button', `pillow-slot k-${p.kind}`, [img(pillowIcon(p.kind), 'pillow-img'), h('small', 'p-name', def.name.replace('Travesseiro ', '')), h("b", "p-time", `${pillowHours(p.kind)}h`)]);
+    const el = h('button', `pillow-slot k-${p.kind}`, [img(pillowIcon(p.kind), 'pillow-img'), h('small', 'p-name', def.name.replace('Pacote ', '')), h("b", "p-time", `${pillowHours(p.kind)}h`)]);
     el.addEventListener('click', () => {
       const slot = s.pillows[i]!;
       if (slot.readyAt === null) {
         if (anyUnlocking(s)) {
           const gems = gemsToOpen(pillowHours(p.kind) * 3600000);
-          confirmBox(def.name, `Já tem um travesseiro abrindo. Abrir este agora por ${gems} gemas?`, `Abrir (${gems} 💎)`, () => openNowFor(i, gems));
+          confirmBox(def.name, `Já tem um pacote dormindo. Abrir este agora por ${gems} gemas?`, `Abrir (${gems} 💎)`, () => openNowFor(i, gems));
           return;
         }
         slot.readyAt = Date.now() + pillowHours(slot.kind) * 3600000;
         save();
-        toast(`Dormindo em cima do ${def.name}...`);
+        toast(`${def.name} dormindo na cama...`);
         refreshHome();
       } else if (slot.readyAt > Date.now()) {
         const gems = gemsToOpen(slot.readyAt - Date.now());
@@ -511,7 +567,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
           openPillow(k);
         });
       });
-      return h('div', `shop-pillow pp k-${k}`, [img(pillowIcon(k), 'pillow-img'), h('small', '', PILLOWS[k].name.replace('Travesseiro ', '')), btn]);
+      return h('div', `shop-pillow pp k-${k}`, [img(pillowIcon(k), 'pillow-img'), h('small', '', PILLOWS[k].name.replace('Pacote ', '')), btn]);
     });
 
     const dust = DUST_PACKS.map((d) => {
@@ -545,7 +601,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       h('section', 'shop', [
         h('div', 'section-title', [h('span', '', 'Ofertas do dia')]),
         h('div', 'offer-row', offers),
-        h('div', 'section-title', [h('span', '', 'Travesseiros')]),
+        h('div', 'section-title', [h('span', '', 'Pacotes')]),
         h('div', 'shop-pillows', pillows),
         h('div', 'section-title', [h('span', '', 'Poeira de Sonho')]),
         h('div', 'pack-row', dust),
@@ -558,8 +614,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
   // ---------------- CARTAS: decks e coleção ----------------
   let cardsSub: 'decks' | 'colecao' = 'decks';
   let deckLayer: Layer = 'sonho';
-  let picking: string | null = null;
-  let inspecting: string | null = null;
+  let deckSel: { from: 'pool'; id: string } | { from: 'deck'; id: string; idx: number } | null = null;
 
   function cardsPage(): void {
     const subDecks = h('button', `sub ${cardsSub === 'decks' ? 'on' : ''}`, 'Decks');
@@ -580,6 +635,11 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     return h('i', 'lv', `Nv ${s.cards[id].level}`);
   }
 
+  /**
+   * Montar o deck. O deck fica preso no topo (uma fileira) e suas cartas rolam embaixo.
+   * Toque numa carta sua → as do deck balançam → toque em quem sai. Também vale ao contrário
+   * (toque no deck e escolha quem entra) e arrastar e soltar nos dois sentidos.
+   */
   function decksView(): HTMLElement {
     const deck = s.decks[deckLayer];
     const other: Layer = deckLayer === 'sonho' ? 'pesadelo' : 'sonho';
@@ -587,60 +647,201 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       const b = h('button', `layer-btn ${l} ${deckLayer === l ? 'on' : ''}`, `Deck do ${LAYER_NAME[l]}`);
       b.addEventListener('click', () => {
         deckLayer = l;
-        picking = null;
-        inspecting = null;
+        deckSel = null;
         cardsPage();
       });
       return b;
     };
+
+    const infoBtn = (id: string) => {
+      const b = h('button', 'dk-info', 'Info');
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        cardViewer(ALL_CARDS.findIndex((c) => c.id === id));
+      });
+      return b;
+    };
+
     const slots = deck.map((id, i) => {
-      const el = h('button', `deck-slot ${picking ? 'pick' : ''}`, [pixelMini(CARDS[id], s.cards[id].level, !!s.cards[id].shiny), levelBadge(id)]);
+      const selected = deckSel?.from === 'deck' && deckSel.idx === i;
+      const el = h('button', `deck-slot ${deckSel?.from === 'pool' ? 'target' : ''} ${selected ? 'sel' : ''}`, [pixelMini(CARDS[id], s.cards[id].level, !!s.cards[id].shiny)]);
+      el.dataset.card = id;
+      el.dataset.slot = String(i);
+      el.style.setProperty('--d', `${(i % 3) * -0.13}s`);
+      if (selected) el.appendChild(infoBtn(id));
       el.addEventListener('click', () => {
-        if (!picking) {
-          inspecting = inspecting === id ? null : id;
-          cardsPage();
-          return;
-        }
-        deck[i] = picking;
-        picking = null;
-        save();
+        if (dragged) return;
+        if (deckSel?.from === 'pool') return swapInto(i, deckSel.id);
+        deckSel = selected ? null : { from: 'deck', id, idx: i };
+        sfx('pick');
         cardsPage();
       });
       return el;
     });
+
     const avg = deck.reduce((a, id) => a + CARDS[id].cost, 0) / deck.length;
     const problem = deckProblem(s);
+    const status = deckSel
+      ? h('span', 'dk-hint', deckSel.from === 'pool' ? 'Toque em quem sai do deck' : 'Toque em quem entra no lugar')
+      : problem
+        ? h('span', 'warn', problem)
+        : h('span', 'ok', 'Deck pronto');
 
-    const pool = ALL_CARDS.filter((c) => (c.layer === deckLayer || c.layer === 'lucida') && unlocked(c)).map((c) => {
-      const inThis = deck.includes(c.id);
+    const available = ALL_CARDS.filter((c) => (c.layer === deckLayer || c.layer === 'lucida') && unlocked(c) && !deck.includes(c.id));
+    const pool = available.map((c) => {
       const inOther = s.decks[other].includes(c.id);
-      const el = h('button', `pool-card ${inThis ? 'in' : ''} ${picking === c.id ? 'picked' : ''}`, [
+      const selected = deckSel?.from === 'pool' && deckSel.id === c.id;
+      const el = h('button', `pool-card ${inOther ? 'other' : ''} ${deckSel?.from === 'deck' && !inOther ? 'target' : ''} ${selected ? 'sel' : ''}`, [
         pixelMini(c, s.cards[c.id].level, !!s.cards[c.id].shiny),
         levelBadge(c.id),
-        inThis ? h('span', 'pool-tag', 'No deck') : inOther ? h('span', 'pool-tag other', `No ${LAYER_NAME[other]}`) : h('i'),
+        inOther ? h('span', 'pool-tag other', `No ${LAYER_NAME[other]}`) : h('i'),
       ]);
+      el.dataset.card = c.id;
+      if (selected) el.appendChild(infoBtn(c.id));
       el.addEventListener('click', () => {
-        if (inThis) return toast('Já está neste deck');
-        if (inOther) return toast(`${c.name} está no deck do ${LAYER_NAME[other]}. Tire de lá primeiro.`);
-        picking = picking === c.id ? null : c.id;
-        inspecting = picking;
+        if (dragged) return;
+        if (inOther) return toast(`${c.name} já está no deck do ${LAYER_NAME[other]}`);
+        if (deckSel?.from === 'deck') return swapInto(deckSel.idx, c.id);
+        deckSel = selected ? null : { from: 'pool', id: c.id };
+        sfx('pick');
         cardsPage();
       });
+      if (!inOther) enableDrag(el, c.id);
       return el;
     });
+    slots.forEach((el, i) => enableDrag(el, deck[i], i));
 
-    return h('div', 'decks', [
-      h('div', 'layer-switch', [lb('sonho'), lb('pesadelo')]),
-      h('div', `deck-board pp ${deckLayer}`, [
-        h('div', 'deck-info', [h('span', '', `Custo médio ${avg.toFixed(1)}`), problem ? h('span', 'warn', problem) : h('span', 'ok', 'Deck pronto')]),
-        h('div', 'deck-grid', slots),
-      ]),
-      inspecting
-        ? h('div', 'pp deck-info-card', [cardInfo(CARDS[inspecting], deckLayer, s.cards[inspecting].level)])
-        : h('i'),
-      picking ? h('p', 'hint pick', `Escolha o lugar no deck`) : h('i'),
-      h('div', 'pool-grid', pool),
+    const bar = h('div', `deck-bar pp ${deckLayer} ${deckSel ? 'picking' : ''}`, [
+      h('div', 'deck-row', slots),
+      h('div', 'deck-info', [h('span', '', `Custo médio ${avg.toFixed(1)}`), status]),
     ]);
+    const wrap = h('div', 'decks', [
+      h('div', 'layer-switch', [lb('sonho'), lb('pesadelo')]),
+      bar,
+      h('div', 'section-title', [h('span', '', 'Suas cartas')]),
+      pool.length ? h('div', 'pool-grid', pool) : h('p', 'hint', 'Todas as suas cartas já estão no deck'),
+    ]);
+    // tocar fora das cartas cancela a escolha
+    wrap.addEventListener('click', (e) => {
+      if (!deckSel || (e.target as HTMLElement).closest('.deck-slot, .pool-card, .layer-btn')) return;
+      deckSel = null;
+      cardsPage();
+    });
+    return wrap;
+  }
+
+  /** coloca `id` no lugar `i` do deck e anima as duas cartas trocando de lugar */
+  function swapInto(i: number, id: string): void {
+    const deck = s.decks[deckLayer];
+    const out = deck[i];
+    const rectOf = (cid: string) => (page.querySelector(`[data-card="${cid}"]`) as HTMLElement | null)?.getBoundingClientRect();
+    const fromIn = rectOf(id);
+    const fromOut = rectOf(out);
+    deck[i] = id;
+    deckSel = null;
+    save();
+    sfx('play');
+    cardsPage();
+    const flyFrom = (cid: string, r: DOMRect | undefined) => {
+      const el = page.querySelector(`[data-card="${cid}"]`) as HTMLElement | null;
+      if (!el || !r) return;
+      const to = el.getBoundingClientRect();
+      el.animate(
+        [
+          { transform: `translate(${r.left - to.left}px, ${r.top - to.top}px) scale(${r.width / to.width})`, zIndex: 20 },
+          { transform: 'translate(0, 0) scale(1.12)', offset: 0.8 },
+          { transform: 'none' },
+        ],
+        { duration: 380, easing: 'cubic-bezier(0.3, 0.8, 0.3, 1)' },
+      );
+    };
+    flyFrom(id, fromIn);
+    flyFrom(out, fromOut);
+    const slot = page.querySelector(`[data-slot="${i}"]`) as HTMLElement | null;
+    if (slot) burst(slot, 12, 60);
+  }
+
+  /** arrastar e soltar: do monte para o deck ou do deck para o monte */
+  let dragged = false;
+  function enableDrag(el: HTMLElement, id: string, slot?: number): void {
+    el.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0) return;
+      const touch = ev.pointerType !== 'mouse';
+      const x0 = ev.clientX;
+      const y0 = ev.clientY;
+      let ghost: HTMLElement | null = null;
+      let over: HTMLElement | null = null;
+      let hold = 0;
+      dragged = false;
+      const start = () => {
+        const r = el.getBoundingClientRect();
+        // (canvas não é copiado por cloneNode: refaz a carta)
+        ghost = h('div', `${slot === undefined ? 'pool-card' : 'deck-slot'} dk-ghost`, [pixelMini(CARDS[id], s.cards[id].level, !!s.cards[id].shiny)]);
+        ghost.style.setProperty('--m', String((r.width / 44) * 0.98));
+        ghost.style.left = `${r.left}px`;
+        ghost.style.top = `${r.top}px`;
+        document.body.appendChild(ghost);
+        el.classList.add('lifted');
+        page.querySelector('.decks')?.classList.add(slot === undefined ? 'drag-to-deck' : 'drag-to-pool');
+        dragged = true;
+        sfx('pick');
+      };
+      const targetAt = (x: number, y: number) => {
+        const hit = document.elementsFromPoint(x, y).find((n) => n !== ghost && !ghost?.contains(n) && (n as HTMLElement).closest?.(slot === undefined ? '.deck-slot' : '.pool-card:not(.other)'));
+        return (hit as HTMLElement | undefined)?.closest(slot === undefined ? '.deck-slot' : '.pool-card:not(.other)') as HTMLElement | null;
+      };
+      const move = (e: PointerEvent) => {
+        if (!ghost) {
+          const d = Math.hypot(e.clientX - x0, e.clientY - y0);
+          // no toque, segurar um instante antes de arrastar (para não brigar com a rolagem)
+          if (touch) {
+            if (d > 10) cleanup();
+            return;
+          }
+          if (d > 6) start();
+          else return;
+        }
+        const r = el.getBoundingClientRect();
+        ghost!.style.transform = `translate(${e.clientX - x0}px, ${e.clientY - y0 - (touch ? r.height * 0.4 : 0)}px) rotate(-4deg) scale(1.1)`;
+        const t = targetAt(e.clientX, e.clientY);
+        if (t !== over) {
+          over?.classList.remove('over');
+          t?.classList.add('over');
+          over = t;
+        }
+      };
+      const blockScroll = (e: TouchEvent) => ghost && e.preventDefault();
+      const up = () => {
+        const target = over;
+        const wasDrag = !!ghost;
+        cleanup();
+        if (!wasDrag || !target) {
+          setTimeout(() => (dragged = false), 0);
+          if (wasDrag) cardsPage();
+          return;
+        }
+        setTimeout(() => (dragged = false), 0);
+        if (slot === undefined) swapInto(Number(target.dataset.slot), id);
+        else swapInto(slot, target.dataset.card!);
+      };
+      const cleanup = () => {
+        window.clearTimeout(hold);
+        ghost?.remove();
+        ghost = null;
+        over?.classList.remove('over');
+        el.classList.remove('lifted');
+        page.querySelector('.decks')?.classList.remove('drag-to-deck', 'drag-to-pool');
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
+        window.removeEventListener('touchmove', blockScroll);
+      };
+      if (touch) hold = window.setTimeout(start, 260);
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+      window.addEventListener('touchmove', blockScroll, { passive: false });
+    });
   }
 
   function collectionView(): HTMLElement {
@@ -703,7 +904,10 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       save();
       syncTop();
       close();
-      upgradeCeremony(modalLayer, { ...c, shiny: !!p.shiny }, from, p.level, () => cardsPage());
+      upgradeCeremony(modalLayer, { ...c, shiny: !!p.shiny }, from, p.level, () => {
+        cardsPage();
+        celebrate();
+      });
     });
   }
 
@@ -734,7 +938,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     resetEl = h('small', 'reset', '');
     const bdBtn = h('button', `bomdia-card pp ${bomDiaAvailable(s) ? 'ready' : ''}`, [
       img(pillowIcon('estrelado'), 'pillow-img'),
-      h('div', '', [h('b', '', 'Travesseiro do Bom Dia'), h('small', '', bomDiaAvailable(s) ? 'Disponível agora!' : `Sequência: ${s.bomDia.streak} dia(s)`)]),
+      h('div', '', [h('b', '', 'Presente do Bom Dia'), h('small', '', bomDiaAvailable(s) ? 'Disponível agora!' : `Sequência: ${s.bomDia.streak} dia(s)`)]),
     ]);
     bdBtn.addEventListener('click', () => showBomDia());
     page.replaceChildren(h('section', 'missions', [bdBtn, h('div', 'section-title', [h('span', '', 'Missões de hoje')]), ...list, resetEl]));
@@ -784,17 +988,71 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     });
     const reset = h('button', 'btn danger small', 'Recomeçar progresso');
     reset.addEventListener('click', () =>
-      confirmBox('Recomeçar?', 'Isso apaga troféus, cartas, gemas e travesseiros deste aparelho.', 'Apagar tudo', () => {
+      confirmBox('Recomeçar?', 'Isso apaga troféus, cartas, gemas e pacotes deste aparelho.', 'Apagar tudo', () => {
         resetSave();
         showApp(root, nav, 'jogar');
       }),
     );
+    const rk = rankOf(s.level);
+    const nextRank = [...RANKS_LIST].find((r) => r.min > s.level);
+    const frame = h('div', 'avatar-frame big ranked', [img(guardianPortrait(s.look))]);
+    frame.style.setProperty('--rank', rk.color);
+    const rankName = h('b', 'prof-rank', rk.name);
+    rankName.style.color = rk.color;
+
+    // Caminho do Guardião: os próximos níveis e o que cada um dá
+    const nodes: HTMLElement[] = [];
+    for (let l = Math.max(2, s.level - 1); l <= s.level + 8; l++) {
+      const r = levelReward(l);
+      const state = l <= s.level ? 'past' : l === s.level + 1 ? 'next' : '';
+      const prize = r.pack ? img(pillowIcon(r.pack), 'path-pack') : img(gemIcon(), 'path-gem');
+      const node = h('div', `path-node ${state} ${rankOf(l).min === l ? 'rank' : ''}`, [
+        h('div', 'path-dot', [h('b', '', String(l))]),
+        h('div', 'path-prize', [prize, h('small', '', r.pack ? PILLOWS[r.pack].name.replace('Pacote ', '') : `+${r.gems}`)]),
+        rankOf(l).min === l && l > 1 ? h('span', 'path-rank', rankOf(l).name) : h('i'),
+      ]);
+      if (state === 'next') {
+        const bar = h('div', 'path-xp', [h('i')]);
+        (bar.firstChild as HTMLElement).style.width = `${(s.xp / xpToNext(s.level)) * 100}%`;
+        node.appendChild(bar);
+      }
+      nodes.push(node);
+    }
+    const path = h('div', 'path-track', nodes);
+    setTimeout(() => {
+      const nx = path.querySelector('.path-node.next') as HTMLElement | null;
+      if (nx) path.scrollLeft = nx.offsetLeft - path.clientWidth / 2 + nx.clientWidth / 2;
+    }, 0);
+
+    // mural de insígnias
+    const wall = h(
+      'div',
+      'badge-wall',
+      BADGES.map((b) => {
+        const got = (s.badges ?? []).includes(b.id);
+        const el = h('button', `badge-cell ${got ? 'got' : 'locked'}`, [img(badgeIcon(b.tier, b.icon), 'badge-img'), h('small', '', got ? b.name : '???')]);
+        el.addEventListener('click', () => toast(got ? `${b.name}: ${b.desc}` : `Bloqueada: ${b.desc}`));
+        return el;
+      }),
+    );
+    const gotN = BADGES.filter((b) => (s.badges ?? []).includes(b.id)).length;
+
     page.replaceChildren(
       h('section', 'profile', [
         h('div', 'prof-head pp', [
-          h('div', 'avatar-frame big', [img(guardianPortrait(s.look))]),
-          h('div', '', [h('b', 'prof-name', s.name), h('small', '', `Guardião nível ${s.level}${s.team ? ` · Time ${s.team === 'sonho' ? 'Sonho' : 'Pesadelo'}` : ''}`), h('div', 'prof-btns', [rename, wardrobe, tutBtn])]),
+          frame,
+          h('div', '', [
+            h('b', 'prof-name', s.name),
+            rankName,
+            h('small', '', `Nível ${s.level}${s.team ? ` · Time ${s.team === 'sonho' ? 'Sonho' : 'Pesadelo'}` : ''}`),
+            h('div', 'prof-btns', [rename, wardrobe, tutBtn]),
+          ]),
         ]),
+        h('div', 'section-title', [h('span', '', 'Caminho do Guardião')]),
+        h('div', 'path pp', [path, nextRank ? h('p', 'path-hint', `Próximo título no nível ${nextRank.min}: ${nextRank.name}`) : h('p', 'path-hint', 'Você chegou ao título máximo')]),
+        h('div', 'section-title', [h('span', '', `Insígnias ${gotN}/${BADGES.length}`)]),
+        wall,
+        h('div', 'section-title', [h('span', '', 'Números')]),
         h('div', 'stat-grid', [
           stat('Troféus', String(s.trophies), trophyIcon()),
           stat('Recorde', String(s.bestTrophies), trophyIcon()),
@@ -965,7 +1223,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
   function showBossResult(r: { damage: number; killed: boolean; rewards: string[] }): void {
     const n = h('b', 'boss-dmg', '0');
     const body = h('div', 'res', [h('small', 'hint', 'Dano no Rei Pesadelo'), n, r.rewards.length ? h('div', 'boss-got', r.rewards.map((x) => h('span', '', x))) : h('p', 'hint', r.killed ? '' : 'Sem prêmio desta vez')]);
-    modal(r.killed ? 'Rei derrotado!' : 'Fim do combate', [body, h('button', 'btn primary', 'Continuar')], `result-modal ${r.killed ? 'player' : 'draw'}`);
+    modal(r.killed ? 'Rei derrotado!' : 'Fim do combate', [body, h('button', 'btn primary', 'Continuar')], `result-modal ${r.killed ? 'player' : 'draw'}`, () => celebrate());
     countUp(n, 0, r.damage, 1100);
     if (r.killed) {
       const stop = confetti(modalLayer, 80);
@@ -1002,11 +1260,15 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       h('div', 'res-score', [scoreP, h('i', '', '×'), scoreE]),
       rounds,
       gains,
-      rw.levelUp ? h('div', 'levelup', [h('small', '', 'Nível'), h('b', '', String(s.level))]) : h('i'),
+      rw.levelUp ? h('div', 'levelup', [h('small', '', 'Subiu para o nível'), h('b', '', String(s.level))]) : h('i'),
       h('div', 'row', [ok, again]),
     ]);
     let stop = () => {};
-    const close = modal(title, [body], `result-modal ${r.winner}`, () => stop());
+    let next = () => {};
+    const close = modal(title, [body], `result-modal ${r.winner}`, () => {
+      stop();
+      setTimeout(() => celebrate(rw.levels, next), 200);
+    });
     countUp(scoreP, 0, r.total.player, 900);
     countUp(scoreE, 0, r.total.enemy, 900);
     setTimeout(() => {
@@ -1025,9 +1287,11 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       }, 1300);
     ok.addEventListener('click', close);
     again.addEventListener('click', () => {
+      next = () => {
+        cleanupTimer?.();
+        nav.play(r.arenaId);
+      };
       close();
-      cleanupTimer?.();
-      nav.play(r.arenaId);
     });
   }
 
@@ -1035,4 +1299,5 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
   if (bossAfter) showBossResult(bossAfter);
   else if (after) showResult(after.result, after.rewards);
   else if (bomDiaAvailable(s) && tab === 'jogar') setTimeout(() => showBomDia(), introDone ? 2600 : 600);
+  else setTimeout(() => celebrate(), introDone ? 2600 : 700);
 }

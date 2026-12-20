@@ -26,6 +26,7 @@ import {
   riftSprite,
   shopSprite,
   signSprite,
+  stumpSprite,
   skyCanvas,
   swirlFrames,
   treeSprite,
@@ -61,6 +62,14 @@ export interface IslandOpts {
   lockedArenas: number[];
   onEnter: (id: PlaceId) => void;
   onGuardian: () => void;
+  /** árvores cortadas (índices em TREES) que ainda são toco */
+  stumps?: number[];
+  /** quando dá para pescar de novo (ms); 0 = já */
+  fishReadyAt?: number;
+  /** fisgou um peixe: o app sorteia o prêmio */
+  onFish?: () => void;
+  /** cortou a árvore i: devolve o XP ganho, ou null se cansou por hoje */
+  onChop?: (i: number) => number | null;
 }
 
 // ---------------- arte (criada uma vez) ----------------
@@ -102,6 +111,8 @@ function makeArt() {
       ]),
     ) as Record<string, HTMLCanvasElement[]>,
     xmasTree: xmasTreeSprite(),
+    stump: stumpSprite(),
+    none: { canvas: document.createElement('canvas'), ax: 0, ay: 14 } as Sprite,
     clouds: [cloudSprite(3, 0x2a2268), cloudSprite(8, 0x2e2672), cloudSprite(13, 0x3a2e80), cloudSprite(21, 0x40348c)],
     lightWarm: lightSprite(20, 0x3a2c12),
     lightLamp: lightSprite(15, 0x302208),
@@ -164,6 +175,14 @@ export class IslandView {
   private manual = false;
   private introPending: boolean;
   private wheelT = 0;
+  /** pescaria em andamento */
+  private fish: { phase: 'cast' | 'wait' | 'bite'; t: number; biteAt: number; bx: number; by: number } | null = null;
+  private fishBang: HTMLElement | null = null;
+  /** árvore sendo cortada / caindo */
+  private chop: { i: number; t: number } | null = null;
+  private felled: { i: number; t: number }[] = [];
+  private chips: { x: number; y: number; vx: number; vy: number; t: number }[] = [];
+  private treeTarget: number | null = null;
 
   constructor(private opts: IslandOpts) {
     getArt();
@@ -198,6 +217,7 @@ export class IslandView {
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(this.el);
     this.raf = requestAnimationFrame((t) => this.frame(t));
+    if (location.search.includes('debug')) (window as unknown as { __isle: IslandView }).__isle = this;
   }
 
   destroy(): void {
@@ -365,7 +385,23 @@ export class IslandView {
 
   private onTap(cx: number, cy: number): void {
     if (this.entering) return;
+    // pescando: o toque é a fisgada
+    if (this.fish) {
+      if (this.fish.phase === 'bite') this.endFish(true);
+      else if (this.fish.phase === 'wait') this.endFish(false, 'Cedo demais! O peixe fugiu');
+      return;
+    }
+    if (this.chop) return;
     const [wx, wy] = this.toWorld(cx, cy);
+    // árvore: vai até ela e corta
+    const stumps = this.opts.stumps ?? [];
+    const ti = TREES.findIndex(([x, y], i) => !stumps.includes(i) && Math.abs(wx - x) < 9 && wy > y - 30 && wy < y + 1);
+    if (ti >= 0 && this.opts.onChop) {
+      const [x, y] = TREES[ti];
+      this.treeTarget = ti;
+      this.walkTo([x + (this.guard.x < x ? -6 : 6), y + 3], null);
+      return;
+    }
     const gd = this.guard;
     if (Math.abs(wx - gd.x) < 7 && wy > gd.y - 22 && wy < gd.y + 3) {
       this.floatText(gd.x, gd.y - 24, 'Perfil');
@@ -381,6 +417,7 @@ export class IslandView {
         return;
       }
     const hits = PLACES.filter((p) => wx >= p.hit.x && wx < p.hit.x + p.hit.w && wy >= p.hit.y && wy < p.hit.y + p.hit.h).sort((a, b) => a.hit.w * a.hit.h - b.hit.w * b.hit.h);
+    this.treeTarget = null;
     if (hits.length) {
       const pl = hits[0];
       this.tapped.set(pl.id, this.t);
@@ -407,6 +444,106 @@ export class IslandView {
     el.style.top = `${y}px`;
     this.fxLayer.appendChild(el);
     setTimeout(() => el.remove(), 1000);
+  }
+
+  // ---------------- pescar ----------------
+  private startFish(): void {
+    const ready = this.opts.fishReadyAt ?? 0;
+    if (Date.now() < ready) {
+      const min = Math.ceil((ready - Date.now()) / 60000);
+      this.floatText(POND.x, POND.y - 12, `Os peixes voltam em ${min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min}min`}`);
+      return;
+    }
+    // vira de frente para a água, de onde quer que tenha chegado
+    const gd = this.guard;
+    const dx = POND.x - gd.x;
+    const dy = POND.y - gd.y;
+    if (Math.abs(dx) > Math.abs(dy) * 1.6) {
+      gd.dir = 'side';
+      gd.flip = dx < 0;
+    } else gd.dir = dy < 0 ? 'up' : 'down';
+    // a boia cai na água, no lado mais perto do Guardião
+    const bx = Math.max(POND.x - POND.rx + 5, Math.min(POND.x + POND.rx - 5, gd.x + (Math.random() - 0.5) * 8));
+    const by = POND.y + Math.sign(gd.y - POND.y || 1) * (POND.ry - 4);
+    this.fish = { phase: 'cast', t: 0, biteAt: 1.6 + Math.random() * 3, bx, by };
+    sfx('shot');
+  }
+
+  private tickFish(dt: number): void {
+    const f = this.fish;
+    if (!f) return;
+    f.t += dt;
+    if (f.phase === 'cast' && f.t > 0.5) {
+      f.phase = 'wait';
+      f.t = 0;
+      sfx('pop');
+    } else if (f.phase === 'wait' && f.t > f.biteAt) {
+      f.phase = 'bite';
+      f.t = 0;
+      sfx('blink');
+      const [x, y] = this.toScreen(this.guard.x, this.guard.y - 26);
+      this.fishBang = h('div', 'isle-fishbang', '!');
+      this.fishBang.style.left = `${x}px`;
+      this.fishBang.style.top = `${y}px`;
+      this.fxLayer.appendChild(this.fishBang);
+    } else if (f.phase === 'bite' && f.t > 0.85) this.endFish(false, 'Escapou... tente de novo');
+  }
+
+  private endFish(caught: boolean, msg?: string): void {
+    const f = this.fish;
+    this.fish = null;
+    this.fishBang?.remove();
+    this.fishBang = null;
+    if (!f) return;
+    if (caught) {
+      sfx('levelup');
+      this.floatText(f.bx, f.by - 8, 'Fisgou!');
+      this.splash(f.bx, f.by);
+      setTimeout(() => this.opts.onFish?.(), 450);
+    } else {
+      sfx('poof');
+      if (msg) this.floatText(POND.x, POND.y - 12, msg);
+    }
+  }
+
+  private splash(x: number, y: number): void {
+    for (let k = 0; k < 10; k++) this.chips.push({ x, y, vx: (Math.random() - 0.5) * 30, vy: -20 - Math.random() * 25, t: -1 });
+  }
+
+  // ---------------- cortar árvore ----------------
+  private tickChop(dt: number): void {
+    for (const fl of this.felled) fl.t += dt;
+    this.felled = this.felled.filter((fl) => fl.t < 0.9);
+    for (const c of this.chips) {
+      c.vy += 90 * dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.t = c.t < 0 ? c.t - dt : c.t + dt;
+    }
+    this.chips = this.chips.filter((c) => Math.abs(c.t) < 0.6);
+    const ch = this.chop;
+    if (!ch) return;
+    const before = Math.floor(ch.t / 0.42);
+    ch.t += dt;
+    const after = Math.floor(ch.t / 0.42);
+    if (after !== before && after <= 3) {
+      sfx('hit');
+      const [x, y] = TREES[ch.i];
+      for (let k = 0; k < 5; k++) this.chips.push({ x: x + (this.guard.x < x ? -2 : 2), y: y - 6, vx: (Math.random() - 0.5) * 40, vy: -25 - Math.random() * 20, t: 0 });
+    }
+    if (ch.t >= 1.35) {
+      this.chop = null;
+      const [x, y] = TREES[ch.i];
+      const xp = this.opts.onChop?.(ch.i);
+      if (xp === null || xp === undefined) {
+        this.floatText(x, y - 32, 'Cansado... volte amanhã');
+        return;
+      }
+      sfx('boom');
+      this.felled.push({ i: ch.i, t: 0 });
+      this.opts.stumps = [...(this.opts.stumps ?? []), ch.i];
+      this.floatText(x, y - 30, `+${xp} XP`);
+    }
   }
 
   private startEnter(id: PlaceId): void {
@@ -445,8 +582,11 @@ export class IslandView {
       const near = Math.hypot(this.guard.x - pl.door[0], this.guard.y - pl.door[1]) < 26;
       const tappedAt = this.tapped.get(pl.id);
       const recent = tappedAt !== undefined && this.t - tappedAt < 3;
-      const show = mapMode || near || recent || this.target === pl.id;
+      // pescando: a placa do lago sai da frente do Guardião
+      const fishing = pl.id === 'lago' && (this.fish !== null || near);
+      const show = !fishing && (mapMode || near || recent || this.target === pl.id);
       tg.el.classList.toggle('show', show);
+      if (tg.bang) tg.bang.style.visibility = fishing ? 'hidden' : '';
       tg.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
       if (tg.bang) {
         const by = show ? y - 36 : y - 2;
@@ -475,6 +615,8 @@ export class IslandView {
         return a.rift;
       case 'arvore':
         return a.xmasTree;
+      case 'lago':
+        return a.none;
       default:
         return a.portal[this.portalKey(pl.id)];
     }
@@ -520,8 +662,19 @@ export class IslandView {
       this.target = null;
       gd.dir = 'up';
       if (id === 'poco') this.floatText(110, 156, '✦ um desejo ✦');
+      else if (id === 'lago') this.startFish();
       else this.startEnter(id);
     }
+    if (!moving && this.treeTarget !== null && !this.chop) {
+      const i = this.treeTarget;
+      this.treeTarget = null;
+      const [x] = TREES[i];
+      gd.dir = 'side';
+      gd.flip = gd.x > x;
+      this.chop = { i, t: 0 };
+    }
+    this.tickFish(dt);
+    this.tickChop(dt);
     if (this.entering) {
       this.entering += dt;
       const dur = this.enterId?.startsWith('arena') ? 0.55 : 0.3;
@@ -624,6 +777,7 @@ export class IslandView {
     const items: { y: number; fn: () => void }[] = [];
     const put = (sp: Sprite, x: number, y: number) => g.drawImage(sp.canvas, Math.round(x - sp.ax), Math.round(y - sp.ay));
     for (const pl of PLACES) {
+      if (pl.id === 'lago') continue;
       const sp = this.spriteOf(pl, a);
       if (pl.id === 'expedicao') {
         items.push({ y: pl.ay, fn: () => put(sp, pl.ax, pl.ay + Math.round(Math.sin(t * 1.6) * 1.2) - 1) });
@@ -641,7 +795,31 @@ export class IslandView {
       } else items.push({ y: pl.ay, fn: () => put(sp, pl.ax, pl.ay) });
     }
     for (const [x, y] of LAMPS) items.push({ y, fn: () => put(a.lamp, x, y) });
-    TREES.forEach(([x, y], i) => items.push({ y, fn: () => put(a.trees[i], x, y) }));
+    const stumps = this.opts.stumps ?? [];
+    TREES.forEach(([x, y], i) => {
+      const fl = this.felled.find((f) => f.i === i);
+      if (fl) {
+        // tomba para o lado oposto do Guardião
+        const dir = this.guard.x < x ? 1 : -1;
+        items.push({ y, fn: () => put(a.stump, x, y) });
+        items.push({
+          y: y + 0.1,
+          fn: () => {
+            const k = Math.min(1, fl.t / 0.55);
+            g.save();
+            g.globalAlpha = fl.t > 0.6 ? Math.max(0, 1 - (fl.t - 0.6) / 0.3) : 1;
+            g.translate(Math.round(x), Math.round(y - 3));
+            g.rotate(dir * k * k * 1.45);
+            g.drawImage(a.trees[i].canvas, -a.trees[i].ax, -a.trees[i].ay + 3);
+            g.restore();
+          },
+        });
+        return;
+      }
+      if (stumps.includes(i)) return items.push({ y, fn: () => put(a.stump, x, y) });
+      const shake = this.chop?.i === i ? Math.round(Math.sin(this.chop.t * 40) * (this.chop.t % 0.42 < 0.15 ? 1.4 : 0)) : 0;
+      items.push({ y, fn: () => put(a.trees[i], x + shake, y) });
+    });
     BUSHES.forEach(([x, y], i) => items.push({ y, fn: () => put(a.bushes[i], x, y) }));
     items.push({ y: SIGN[1], fn: () => put(a.sign, SIGN[0], SIGN[1]) });
     items.push({ y: GARDEN.y + GARDEN.h, fn: () => g.drawImage(a.fence.canvas, GARDEN.x - 1, GARDEN.y - 1) });
@@ -673,8 +851,62 @@ export class IslandView {
         g.restore();
       },
     });
+    // machadinho na mão enquanto corta
+    if (this.chop) {
+      const sw = this.chop.t % 0.42 < 0.15;
+      const side = gd.flip ? -1 : 1;
+      items.push({
+        y: gd.y + 0.2,
+        fn: () => {
+          const hx = Math.round(gd.x + side * 4);
+          const hy = Math.round(gd.y - 9);
+          const tx = hx + side * (sw ? 5 : 2);
+          const ty = hy + (sw ? 1 : -5);
+          g.fillStyle = '#8a5a3c';
+          for (let k = 0; k <= 4; k++) g.fillRect(Math.round(hx + ((tx - hx) * k) / 4), Math.round(hy + ((ty - hy) * k) / 4), 1, 1);
+          g.fillStyle = '#d8e0f0';
+          g.fillRect(tx - 1, ty - 1, 3, 2);
+          g.fillStyle = '#140c22';
+          g.fillRect(tx - 1, ty + 1, 3, 1);
+        },
+      });
+    }
     items.sort((p, q) => p.y - q.y);
     for (const it of items) it.fn();
+    // vara, linha e boia
+    const fs = this.fish;
+    if (fs) {
+      const rx = Math.round(gd.x + 5);
+      const ry = Math.round(gd.y - 20);
+      g.fillStyle = '#8a5a3c';
+      for (let k = 0; k < 6; k++) g.fillRect(Math.round(gd.x + 2 + k * 0.5), Math.round(gd.y - 10 - k * 1.7), 1, 1);
+      const k = fs.phase === 'cast' ? Math.min(1, fs.t / 0.5) : 1;
+      const bob = fs.phase === 'bite' ? 2 : Math.round(Math.sin(this.t * 3) * 0.6);
+      const bx = Math.round(rx + (fs.bx - rx) * k);
+      const by = Math.round(ry + (fs.by - ry) * k - Math.sin(k * Math.PI) * 12 + (k >= 1 ? bob : 0));
+      g.fillStyle = 'rgba(230,220,255,0.7)';
+      const n = 14;
+      for (let q = 1; q < n; q++) {
+        const u = q / n;
+        const sag = k >= 1 ? Math.sin(u * Math.PI) * 3 : 0;
+        g.fillRect(Math.round(rx + (bx - rx) * u), Math.round(ry + (by - ry) * u + sag), 1, 1);
+      }
+      g.fillStyle = '#ff4a5a';
+      g.fillRect(bx - 1, by - 1, 2, 1);
+      g.fillStyle = '#ffffff';
+      g.fillRect(bx - 1, by, 2, 1);
+      if (k >= 1) {
+        // ondinhas
+        const r = fs.phase === 'bite' ? 3 + ((this.t * 12) % 3) : 2 + Math.sin(this.t * 2);
+        g.fillStyle = 'rgba(200,216,255,0.8)';
+        g.fillRect(Math.round(bx - r - 1), by + 1, 1, 1);
+        g.fillRect(Math.round(bx + r), by + 1, 1, 1);
+      }
+    }
+    for (const c of this.chips) {
+      g.fillStyle = c.t < 0 ? '#c8d8ff' : '#c8a27a';
+      g.fillRect(Math.round(c.x), Math.round(c.y), 1, 1);
+    }
 
     for (const s of this.smoke) {
       g.globalAlpha = Math.max(0, 0.7 - s.t * 0.23);

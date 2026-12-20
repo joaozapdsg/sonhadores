@@ -115,3 +115,108 @@ export function upgradeCeremony(host: HTMLElement, card: CardDef, from: number, 
   }, 1100);
   ok.addEventListener('click', finish);
 }
+
+// ---------------- subir de nível do Guardião ----------------
+
+export interface LevelUpInfo {
+  from: number;
+  to: number;
+  gems: number;
+  dust: number;
+  packs: { icon: string; name: string }[];
+  /** título novo (se mudou de faixa) */
+  rank?: { name: string; color: string; portrait: string };
+  icons: { star: string; gem: string; dust: string };
+}
+
+/**
+ * Cerimônia de nível: a estrela entra girando, o número sobe, o título novo (se houver)
+ * aparece com a moldura nova, e os prêmios do Caminho do Guardião pulam um a um.
+ */
+export function levelUpCeremony(host: HTMLElement, info: LevelUpInfo, onDone: () => void): void {
+  const num = h('b', 'lv-num', String(info.from));
+  const starImg = h('img', 'lv-star-img px-img');
+  starImg.src = info.icons.star;
+  const star = h('div', 'lv-star', [h('div', 'lv-star-glow'), starImg, num]);
+  const head = h('div', 'lv-head', [h('small', '', 'Subiu de nível')]);
+  const prizes: HTMLElement[] = [];
+  const prize = (icon: string, value: string, label: string) => {
+    const im = h('img', 'px-img');
+    im.src = icon;
+    prizes.push(h('div', 'lv-prize', [im, h('b', '', value), h('small', '', label)]));
+  };
+  if (info.gems) prize(info.icons.gem, `+${info.gems}`, 'Gemas');
+  if (info.dust) prize(info.icons.dust, `+${info.dust}`, 'Poeira');
+  for (const p of info.packs) prize(p.icon, '', p.name);
+  const prizeRow = h('div', 'lv-prizes', prizes);
+  let rankEl: HTMLElement = h('i');
+  if (info.rank) {
+    const pic = h('img', 'px-img');
+    pic.src = info.rank.portrait;
+    const frame = h('div', 'lv-frame', [pic]);
+    frame.style.setProperty('--rank', info.rank.color);
+    const nm = h('b', '', info.rank.name);
+    nm.style.color = info.rank.color;
+    rankEl = h('div', 'lv-rank', [frame, h('div', '', [h('small', '', 'Novo título'), nm])]);
+  }
+  const ok = h('button', 'btn primary lv-ok', 'Continuar');
+  const wrap = h('div', 'lv-screen', [h('div', 'lv-rays'), head, star, rankEl, prizeRow, ok]);
+  host.appendChild(wrap);
+  sfx('charge');
+  setTimeout(() => {
+    sfx('levelup');
+    wrap.classList.add('hit');
+    countUp(num, info.from, info.to, 500);
+    burst(star, 40, 200);
+  }, 700);
+  if (info.rank) setTimeout(() => rankEl.classList.add('show'), 1300);
+  prizes.forEach((p, i) => setTimeout(() => { p.classList.add('show'); sfx('coin', 0); }, (info.rank ? 1900 : 1300) + i * 260));
+  setTimeout(() => ok.classList.add('show'), (info.rank ? 1900 : 1300) + prizes.length * 260 + 200);
+  const stop = confetti(wrap, 50);
+  ok.addEventListener('click', () => {
+    stop();
+    wrap.classList.add('closing');
+    setTimeout(() => {
+      wrap.remove();
+      onDone();
+    }, 220);
+  });
+}
+
+// ---------------- insígnia nova ----------------
+
+export interface BadgeShow {
+  icon: string;
+  name: string;
+  desc: string;
+  tier: string;
+}
+
+/** a medalha cai girando, brilha e mostra o nome; várias em sequência */
+export function badgeCeremony(host: HTMLElement, list: BadgeShow[], onDone: () => void): void {
+  if (!list.length) return onDone();
+  const [b, ...rest] = list;
+  const im = h('img', 'bd-medal px-img');
+  im.src = b.icon;
+  const ok = h('button', 'btn primary bd-ok', rest.length ? 'Próxima' : 'Continuar');
+  const wrap = h('div', `bd-screen t-${b.tier}`, [
+    h('div', 'lv-rays'),
+    h('small', 'bd-kicker', 'Nova insígnia'),
+    h('div', 'bd-stage', [h('div', 'bd-glow'), im]),
+    h('b', 'bd-name', b.name),
+    h('p', 'bd-desc', b.desc),
+    ok,
+  ]);
+  host.appendChild(wrap);
+  setTimeout(() => {
+    sfx('levelup');
+    burst(wrap.querySelector('.bd-stage') as HTMLElement, 30, 150);
+  }, 650);
+  ok.addEventListener('click', () => {
+    wrap.classList.add('closing');
+    setTimeout(() => {
+      wrap.remove();
+      badgeCeremony(host, rest, onDone);
+    }, 200);
+  });
+}

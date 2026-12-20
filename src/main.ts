@@ -112,6 +112,15 @@ if (params.has('rico')) {
   history.replaceState(null, '', `${location.pathname}${params.toString() ? `?${params}` : ''}`);
 }
 // ?brilhante (teste): todas as cartas Brilhantes; ?voltar (teste): expedições terminam na hora
+// ?trofeus=N (teste): define os troféus (libera arenas e cartas novas)
+if (params.has('trofeus')) {
+  const s = loadSave();
+  s.trophies = Math.max(0, Number(params.get('trofeus')) || 0);
+  s.bestTrophies = Math.max(s.bestTrophies, s.trophies);
+  writeSave(s);
+  params.delete('trofeus');
+  history.replaceState(null, '', `${location.pathname}${params.toString() ? `?${params}` : ''}`);
+}
 if (params.has('brilhante') || params.has('voltar')) {
   const s = loadSave();
   if (params.has('brilhante')) for (const id of Object.keys(s.cards)) s.cards[id].shiny = true;

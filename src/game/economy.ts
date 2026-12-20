@@ -292,7 +292,8 @@ export function applyMatch(s: SaveData, r: MatchReport): MatchRewards {
   // Poeira por partida (a Noite dos Carneirinhos triplica; a Noite Calma dobra o XP)
   out.dust = r.winner === 'player' ? 40 : 15;
   if (night.id === 'carneirinhos') out.dust *= 3;
-  if (night.id === 'calma') out.xp *= 2;
+  if (night.id === 'calma' || night.id === 'natal') out.xp *= 2;
+  if (night.id === 'natal') out.dust *= 2;
   s.dust += out.dust;
   s.trophies += out.trophyDelta;
   s.bestTrophies = Math.max(s.bestTrophies, s.trophies);
@@ -315,7 +316,7 @@ export function applyMatch(s: SaveData, r: MatchReport): MatchRewards {
 // ---------------- Noite do dia: um bônus diferente a cada dia ----------------
 
 export interface Night {
-  id: 'fadas' | 'carneirinhos' | 'estrelada' | 'lua' | 'pesadelo' | 'lucida' | 'calma';
+  id: 'fadas' | 'carneirinhos' | 'estrelada' | 'lua' | 'pesadelo' | 'lucida' | 'calma' | 'natal';
   name: string;
   desc: string;
 }
@@ -328,8 +329,10 @@ export const NIGHTS: Night[] = [
   { id: 'lucida', name: 'Noite Lúcida', desc: 'Suas Lúcidas com +15% de vida e dano' },
   { id: 'calma', name: 'Noite Calma', desc: 'XP em dobro nas partidas' },
 ];
+const NOITE_DE_NATAL: Night = { id: 'natal', name: 'Noite de Natal', desc: 'Poeira e XP em dobro nas partidas' };
 export function tonight(): Night {
   const d = new Date();
+  if (d.getMonth() === 11 && (d.getDate() === 24 || d.getDate() === 25)) return NOITE_DE_NATAL;
   const day = Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000);
   return NIGHTS[((day % 7) + 7) % 7];
 }

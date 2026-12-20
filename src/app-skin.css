@@ -902,3 +902,51 @@
 .col-lock img { width: 14px; height: 16px; }
 .col-lock b { font-size: 16px; text-shadow: 0 2px 0 var(--ink); }
 .col-event { position: absolute; right: -6px; top: 18px; z-index: 3; padding: 0 6px 2px; font-size: 13px; color: #fff; background: #d84a5a; border: 2px solid var(--ink); rotate: 8deg; box-shadow: inset 0 2px 0 #ff9aa8; }
+
+/* =================================================================
+   NATAL: neve caindo nos menus e pisca-pisca na viga do topo
+   ================================================================= */
+.screen.natal::after {
+  content: ''; position: absolute; inset: 0; z-index: 30; pointer-events: none; image-rendering: pixelated;
+  background-image:
+    radial-gradient(circle, #fff 0 1.5px, transparent 2px), radial-gradient(circle, #e8f0ff 0 1px, transparent 1.5px),
+    radial-gradient(circle, #fff 0 2px, transparent 2.5px);
+  background-size: 120px 140px, 80px 90px, 200px 210px;
+  background-position: 0 0, 40px 30px, 90px 60px;
+  animation: snowfall 14s linear infinite; opacity: 0.75;
+}
+@keyframes snowfall { to { background-position: 30px 280px, 10px 180px, 140px 420px; } }
+.app.natal .app-top::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -7px; height: 8px; z-index: 3; pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 70%, #ff4a5a 0 2.5px, transparent 3px) 0 0 / 28px 8px,
+    radial-gradient(circle at 50% 70%, #ffe27a 0 2.5px, transparent 3px) 7px 0 / 28px 8px,
+    radial-gradient(circle at 50% 70%, #7ae0ff 0 2.5px, transparent 3px) 14px 0 / 28px 8px,
+    radial-gradient(circle at 50% 70%, #9aff8a 0 2.5px, transparent 3px) 21px 0 / 28px 8px,
+    linear-gradient(#2a1a14, #2a1a14) 0 1px / 100% 1px no-repeat;
+  animation: twinkle-lights 1.2s steps(2) infinite;
+}
+@keyframes twinkle-lights { 50% { filter: brightness(0.55) saturate(0.6); } }
+.app.natal .app-top { position: relative; }
+
+/* ---------- história e escolha de time ---------- */
+.story { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; cursor: pointer; animation: page-in 0.4s ease-out both; }
+.story-frame { padding: 6px; border: 3px solid transparent; border-image: var(--f-frame) 8 fill / 24px stretch; filter: drop-shadow(0 8px 0 rgba(8, 5, 20, 0.6)); }
+.story-img { width: min(78vw, 340px); aspect-ratio: 60 / 48; object-fit: cover; object-position: center 30%; }
+.story-text { max-width: 360px; margin: 0; font-size: 22px; line-height: 1.2; text-align: center; color: #f4ecff; text-shadow: 0 2px 0 var(--ink), 2px 0 0 var(--ink), -2px 0 0 var(--ink); }
+.story-dots { display: flex; gap: 8px; }
+.story-dots i { width: 10px; height: 10px; background: #4a3a8a; border: 2px solid var(--ink); }
+.story-dots i.on { background: var(--gold); }
+.team-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(100%, 420px); }
+.team-card {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px 12px; text-align: center;
+  border: 3px solid transparent; border-image: var(--f-quilt) 6 fill / 18px round; transition: transform 0.15s;
+}
+.team-card.pesadelo { border-image-source: var(--f-night); }
+.team-card:active { transform: scale(0.96); }
+.team-img { width: 72px; filter: drop-shadow(0 4px 0 rgba(8, 5, 20, 0.5)); animation: pillow-bob 2s ease-in-out infinite; }
+.team-card b { font-size: 22px; color: #fff; text-shadow: 0 2px 0 var(--ink); }
+.team-card.sonho b { color: #c8b6ff; }
+.team-card.pesadelo b { color: #ff9fb0; }
+.team-card small { font-size: 15px; color: #e6dcff; line-height: 1.1; }
+.team-card em { font-style: normal; font-size: 13px; color: var(--gold); line-height: 1.1; }

@@ -3,6 +3,7 @@ import { BOARD_H, BOARD_W, MID } from '../sim/constants';
 import type { CardDef, Unit } from '../sim/types';
 import { TEAM, lampSprite } from './battleArt';
 import { flashOf, unitFrame, unitHeight, type UnitState } from './units';
+import { NATAL } from './island';
 
 const ATTACK_ANIM = 0.32;
 import { bayer } from './pixel';
@@ -171,6 +172,15 @@ export class BattleCanvas {
 
     this.drawEffects(t);
     this.drawPoofs(dt);
+    if (NATAL && b.layer === 'sonho') {
+      // neve caindo no Sonho (Natal)
+      g.fillStyle = 'rgba(244,248,255,0.85)';
+      for (let i = 0; i < 50; i++) {
+        const sx = (i * 37.7 + Math.sin(t * 0.9 + i) * 5 + t * 3) % NW;
+        const sy = (i * 23.3 + t * (9 + (i % 5) * 3)) % NH;
+        g.fillRect(Math.round(sx), Math.round(sy), 1, 1);
+      }
+    }
     this.drawDark(t);
     if (drag?.at) this.drawGhost(drag);
     g.setTransform(1, 0, 0, 1, 0, 0);

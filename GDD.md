@@ -335,3 +335,28 @@ O bot segue um ciclo de decisão a cada 0,5 s 🧪:
 - [ ] Qual o comportamento exato das cópias espelhadas na arena 8?
 - [ ] Como apresentar a lore: textos nas cartas, cutscenes curtas ou diálogos dos chefes?
 - [ ] Qual plataforma de pagamento usar quando as Gemas puderem ser compradas?
+
+---
+
+## Atualização (dezembro de 2026)
+
+### Arenas
+| # | Nome | Troféus | Rodadas | Regra |
+|---|---|---|---|---|
+| 1 | Cochilo | 0 | Sonho | — |
+| 2 | Quarto de Infância | 100 | Sonho → Pesadelo | — |
+| 3 | Sótão Esquecido | 250 | Sonho → Pesadelo | Escuridão a cada 14 s (mais frequente) |
+| 4 | Biblioteca Infinita | 500 | Pesadelo → Sonho | Ao contrário: começa no Pesadelo |
+| 5 | Castelo das Nuvens | 900 | Sonho → Pesadelo | Sono 25% mais rápido |
+
+### Cartas novas
+- Destravam na arena 3: Ursinho de Pelúcia (abraça e deixa lento), Estrela Cadente (feitiço pequeno e certeiro), Morcegos (enxame voador), Palhaço da Caixa (explode em área).
+- Arena 4: Pipa Encantada (voadora que atira em tudo), Fantasma do Corredor (invisível e voador).
+- Arena 5: Lobo do Tapete (cada abate devolve Sono).
+- Natal (evento de dezembro): Rena Saltitante (dano em área), Boneco de Neve (construção que congela), Presente Assombrado (solta morcegos).
+
+### Começo da jornada
+Criar o Guardião → 3 quadros de história → **escolher Time Sonho ou Time Pesadelo** (as cartas iniciais do lado escolhido começam no nível 2) → tutorial.
+
+### Natal
+Neve na ilha, nos menus e no Sonho; pisca-pisca; árvore de Natal na ilha com um presente por dia; Noite de Natal (24 e 25/12) com Poeira e XP em dobro.

@@ -1,16 +1,20 @@
 import { INK, PixelCanvas, bayer, darker, lighter, mix, rng, type Color } from './pixel';
+import { eventActive } from '../data/cards';
+
+/** a ilha entra no clima de Natal (dezembro e começo de janeiro) */
+export const NATAL = eventActive('natal');
 
 // A Ilha do Guardião: arte (chão, penhasco, construções, portais, Guardião) e o mapa de onde dá pra andar.
 // Coordenadas em pixels nativos do mundo (escala 3× no celular).
 
-export const WW = 220;
-export const WH = 340;
+export const WW = 300;
+export const WH = 410;
 
 // ------------------------------------------------------------------
 // layout
 // ------------------------------------------------------------------
 
-export type PlaceId = 'casa' | 'correio' | 'loja' | 'missoes' | 'cartas' | 'poco' | 'arena-1' | 'arena-2' | 'expedicao' | 'chefao';
+export type PlaceId = 'casa' | 'correio' | 'loja' | 'missoes' | 'cartas' | 'poco' | 'arena-1' | 'arena-2' | 'arena-3' | 'arena-4' | 'arena-5' | 'expedicao' | 'chefao' | 'arvore';
 
 export interface Rect {
   x: number;
@@ -42,6 +46,11 @@ export const PLACES: PlaceDef[] = [
   { id: 'arena-2', ax: 142, ay: 268, door: [142, 274], hit: { x: 124, y: 226, w: 36, h: 44 }, solid: [{ x: 127, y: 254, w: 30, h: 14 }] },
   { id: 'expedicao', ax: 34, ay: 246, door: [38, 251], hit: { x: 20, y: 202, w: 30, h: 46 }, solid: [{ x: 28, y: 238, w: 13, h: 8 }] },
   { id: 'chefao', ax: 110, ay: 252, door: [110, 258], hit: { x: 96, y: 228, w: 28, h: 26 }, solid: [{ x: 100, y: 244, w: 20, h: 8 }] },
+  // parte nova da ilha: arenas 3, 4 e 5 e a praça de Natal
+  { id: 'arena-3', ax: 206, ay: 300, door: [206, 306], hit: { x: 188, y: 258, w: 36, h: 44 }, solid: [{ x: 191, y: 286, w: 30, h: 14 }] },
+  { id: 'arena-4', ax: 254, ay: 252, door: [254, 258], hit: { x: 236, y: 210, w: 36, h: 44 }, solid: [{ x: 239, y: 238, w: 30, h: 14 }] },
+  { id: 'arena-5', ax: 132, ay: 340, door: [132, 346], hit: { x: 114, y: 298, w: 36, h: 44 }, solid: [{ x: 117, y: 326, w: 30, h: 14 }] },
+  { id: 'arvore', ax: 236, ay: 168, door: [236, 175], hit: { x: 218, y: 118, w: 36, h: 52 }, solid: [{ x: 226, y: 158, w: 20, h: 10 }] },
 ];
 
 export const LAMPS: [number, number][] = [
@@ -51,6 +60,10 @@ export const LAMPS: [number, number][] = [
   [128, 228],
   [76, 182],
   [150, 160],
+  [190, 232],
+  [228, 280],
+  [122, 300],
+  [214, 186],
 ];
 export const SIGN: [number, number] = [-200, -200]; // a placa saiu: no lugar dela fica a fenda do Chefão
 export const START: [number, number] = [110, 114];
@@ -59,6 +72,7 @@ export const GARDEN: Rect = { x: 122, y: 112, w: 30, h: 16 };
 export const SHEEP_AREAS: Rect[] = [
   { x: 160, y: 228, w: 28, h: 16 },
   { x: 66, y: 140, w: 28, h: 16 },
+  { x: 236, y: 296, w: 26, h: 16 },
 ];
 
 const PATHS: [number, number][][] = [
@@ -70,6 +84,11 @@ const PATHS: [number, number][][] = [
   [[110, 174], [110, 214], [80, 246], [78, 274]],
   [[110, 214], [140, 246], [142, 274]],
   [[110, 174], [148, 200]],
+  [[180, 141], [214, 160], [236, 176]],
+  [[148, 200], [196, 236], [206, 306]],
+  [[196, 236], [240, 246], [254, 258]],
+  [[78, 274], [104, 300], [132, 346]],
+  [[142, 274], [126, 300]],
 ];
 
 // ------------------------------------------------------------------
@@ -104,10 +123,10 @@ function pathDist(x: number, y: number): number {
   return d;
 }
 
-const CX = 110;
-const CY = 165;
-const RX = 102;
-const RY = 130;
+const CX = 150;
+const CY = 200;
+const RX = 145;
+const RY = 168;
 export function onIsland(x: number, y: number): boolean {
   const dx = (x + 0.5 - CX) / RX;
   const dy = (y + 0.5 - CY) / RY;
@@ -138,8 +157,8 @@ function scatter(seed: number, n: number, minGap: number, edgeBias: number, avoi
   return out;
 }
 
-export const TREES: [number, number, number][] = scatter(7, 22, 17, 0.62, []).map(([x, y], i) => [x, y, i + 1]);
-export const BUSHES: [number, number][] = scatter(31, 16, 11, 0.4, TREES.map(([x, y]) => [x, y]));
+export const TREES: [number, number, number][] = scatter(7, 34, 17, 0.62, []).map(([x, y], i) => [x, y, i + 1]);
+export const BUSHES: [number, number][] = scatter(31, 26, 11, 0.4, TREES.map(([x, y]) => [x, y]));
 
 // paleta da noite
 const G_DARK = 0x223c4a;
@@ -174,6 +193,14 @@ export function renderIslandBase(): IslandBase {
       const v = vnoise(x / 9, y / 9) * 0.65 + vnoise(x / 3.5, y / 3.5) * 0.35 + (bayer(x, y) - 0.5) * 0.18;
       p.set(x, y, v < 0.3 ? G_MID : v < 0.66 ? G_BASE : G_LIGHT);
     }
+  // neve no chão (Natal)
+  if (NATAL)
+    for (let y = 0; y < WH; y++)
+      for (let x = 0; x < WW; x++) {
+        if (!onIsland(x, y)) continue;
+        const v = vnoise(x / 11 + 40, y / 11) * 0.7 + vnoise(x / 4, y / 4 + 9) * 0.3 + (bayer(x, y) - 0.5) * 0.12;
+        if (v > 0.7) p.set(x, y, v > 0.76 ? 0xeef4ff : mix(p.get(x, y)!, 0xd8e4f4, 0.6));
+      }
   // tufos
   for (let i = 0; i < 260; i++) {
     const x = Math.floor(r() * WW);
@@ -439,6 +466,11 @@ export function houseSprite(): Sprite {
   // chaminé
   for (let y = 0; y < 11; y++) for (let x = 36; x < 42; x++) p.set(x, y, y % 3 === 2 || (x + (Math.floor(y / 3) % 2) * 2) % 4 === 0 ? 0x6a2a3a : 0x9a4a5a);
   p.rect(35, 0, 8, 2, 0x4a2030);
+  if (NATAL) {
+    snowCap(p, 26);
+    // pingentes de gelo no beiral
+    for (let x = 3; x < 48; x += 3) p.set(x, 26, 0xd8ecff).set(x, 27 + (x % 2), 0xeaf6ff);
+  }
   p.outline(INK);
   return sprite(p, 25, 47);
 }
@@ -611,6 +643,7 @@ export function treeSprite(seed: number): Sprite {
     const y = 6 + Math.floor(r() * 12);
     if (p.get(x, y) !== null) p.set(x, y, 0xffe27a).set(x, y - 1, 0xfff6c2);
   }
+  if (NATAL) snowCap(p, 22);
   p.outline(INK);
   return sprite(p, 13, 33);
 }
@@ -858,4 +891,43 @@ export function riftSprite(): Sprite {
   p.set(15, 9, 0xff3a5a);
   p.outline(INK);
   return sprite(p, 15, 24);
+}
+
+/** neve acumulada no topo de cada coluna do desenho */
+function snowCap(p: PixelCanvas, maxY: number): void {
+  for (let x = 0; x < p.w; x++)
+    for (let y = 0; y < maxY; y++) {
+      if (p.get(x, y) === null) continue;
+      p.set(x, y, 0xf4f8ff);
+      if (p.get(x, y + 1) !== null && (x * 7) % 3 !== 0) p.set(x, y + 1, 0xdce8f8);
+      break;
+    }
+}
+
+/** pinheiro de Natal com estrela, bolas e presentes */
+export function xmasTreeSprite(): Sprite {
+  const p = new PixelCanvas(38, 54);
+  const G = 0x1e6a46;
+  for (const [y0, hw, hh] of [[34, 17, 14], [24, 14, 12], [14, 11, 11], [6, 7, 9]]) {
+    p.poly([[19, y0 - hh], [19 - hw, y0], [19 + hw, y0]], G);
+    p.poly([[19, y0 - hh], [19 - hw, y0], [19, y0]], lighter(G, 0.14));
+    for (let x = 19 - hw; x <= 19 + hw; x += 3) p.set(x, y0, darker(G, 0.2));
+  }
+  p.rect(16, 34, 6, 8, 0x6a4430);
+  snowCap(p, 30);
+  const r = rng(12);
+  const BALLS = [0xff4a5a, 0xffe27a, 0x7ae0ff, 0xff9fd0, 0xffffff];
+  for (let i = 0; i < 16; i++) {
+    const y = 6 + Math.floor(r() * 26);
+    const x = 19 + Math.round((r() - 0.5) * (y - 2) * 1.0);
+    if (p.get(x, y) !== null && p.get(x, y) !== 0xf4f8ff) p.set(x, y, BALLS[i % BALLS.length]);
+  }
+  p.star(19, 2, 3, 0xffe27a);
+  // presentes na base
+  for (const [x, w, c, rb] of [[6, 8, 0xd84a5a, 0xffe27a], [24, 9, 0x4a7aff, 0xffffff], [15, 6, 0x3aa06a, 0xff4a5a]] as [number, number, Color, Color][]) {
+    p.rect(x, 44, w, 8, c);
+    p.rect(x + Math.floor(w / 2), 44, 1, 8, rb).rect(x, 47, w, 1, rb);
+  }
+  p.outline(INK);
+  return sprite(p, 19, 53);
 }

@@ -30,6 +30,8 @@ import {
   swirlFrames,
   treeSprite,
   wellSprite,
+  xmasTreeSprite,
+  NATAL,
   type PlaceDef,
   type PlaceId,
   type Sprite,
@@ -64,6 +66,17 @@ export interface IslandOpts {
 // ---------------- arte (criada uma vez) ----------------
 const SONHO_PAL = [0xc8b6ff, 0x9a88f0, 0x7a6ae0, 0xe6dcff, 0xb0a0ff];
 const PESA_PAL = [0xff7a9a, 0xb0305a, 0x6a1a4a, 0xff9fb0, 0x8a2050];
+const SOTAO_PAL = [0xffd8a0, 0xc89060, 0x8a5a3c, 0xfff0c8, 0xe0a870];
+const BIBLIO_PAL = [0x7ae0c8, 0x2aa08a, 0x1a5a50, 0xc8fff0, 0x4ac0a8];
+const CASTELO_PAL = [0xfff0b0, 0xffd870, 0xffb0d0, 0xffffff, 0xffc890];
+/** número da arena, cor das runas e redemoinho (uma paleta, ou duas com o rasgo no meio) */
+const PORTALS: [number, number, number[][]][] = [
+  [1, 0xc8b6ff, [SONHO_PAL]],
+  [2, 0xff7a9a, [SONHO_PAL, PESA_PAL]],
+  [3, 0xffb84a, [SOTAO_PAL, PESA_PAL]],
+  [4, 0x4ae0c8, [PESA_PAL, BIBLIO_PAL]],
+  [5, 0xffd870, [CASTELO_PAL, PESA_PAL]],
+];
 
 function makeArt() {
   return {
@@ -81,18 +94,14 @@ function makeArt() {
     trees: TREES.map(([, , seed]) => treeSprite(seed)),
     bushes: BUSHES.map((_, i) => bushSprite(i)),
     mail: [mailboxSprite(false), mailboxSprite(true)] as [Sprite, Sprite],
-    portal: {
-      '1': portalSprite(0xc8b6ff, false),
-      '1L': portalSprite(0xc8b6ff, true),
-      '2': portalSprite(0xff7a9a, false),
-      '2L': portalSprite(0xff7a9a, true),
-    } as Record<string, Sprite>,
-    swirl: {
-      '1': swirlFrames([SONHO_PAL], false, false),
-      '1L': swirlFrames([SONHO_PAL], false, true),
-      '2': swirlFrames([SONHO_PAL, PESA_PAL], true, false),
-      '2L': swirlFrames([SONHO_PAL, PESA_PAL], true, true),
-    } as Record<string, HTMLCanvasElement[]>,
+    portal: Object.fromEntries(PORTALS.flatMap(([n, rune]) => [[`${n}`, portalSprite(rune, false)], [`${n}L`, portalSprite(rune, true)]])) as Record<string, Sprite>,
+    swirl: Object.fromEntries(
+      PORTALS.flatMap(([n, , pals]) => [
+        [`${n}`, swirlFrames(pals, pals.length > 1, false)],
+        [`${n}L`, swirlFrames(pals, pals.length > 1, true)],
+      ]),
+    ) as Record<string, HTMLCanvasElement[]>,
+    xmasTree: xmasTreeSprite(),
     clouds: [cloudSprite(3, 0x2a2268), cloudSprite(8, 0x2e2672), cloudSprite(13, 0x3a2e80), cloudSprite(21, 0x40348c)],
     lightWarm: lightSprite(20, 0x3a2c12),
     lightLamp: lightSprite(15, 0x302208),
@@ -237,12 +246,12 @@ export class IslandView {
     this.canvas.style.height = `${hh}px`;
     this.sky = skyCanvas(Math.ceil(w / 3), Math.ceil(hh / 3));
     // zoom mínimo: a ilha inteira cabe na tela
-    this.zMin = Math.max(1, Math.min(w / (WW - 10), (hh - 60) / 290));
+    this.zMin = Math.max(1, Math.min(w / (WW - 10), (hh - 60) / (WH - 70)));
     this.z = Math.max(this.zMin, Math.min(Z_MAX, this.z));
     if (this.introPending) {
       this.introPending = false;
       this.z = this.zMin;
-      this.cam = { x: WW / 2, y: 168 };
+      this.cam = { x: WW / 2, y: WH / 2 - 10 };
       this.manual = true;
       window.setTimeout(() => {
         this.manual = false;
@@ -464,6 +473,8 @@ export class IslandView {
         return a.balloon;
       case 'chefao':
         return a.rift;
+      case 'arvore':
+        return a.xmasTree;
       default:
         return a.portal[this.portalKey(pl.id)];
     }
@@ -556,8 +567,11 @@ export class IslandView {
       }
       this.clampCam();
     } else if (!this.manual && !this.drag) {
-      this.cam.x += (gd.x - this.cam.x) * Math.min(1, dt * 4);
-      this.cam.y += (gd.y - 10 - this.cam.y) * Math.min(1, dt * 4);
+      const mapMode = this.z <= this.zMin * 1.05;
+      const fx = mapMode ? WW / 2 : gd.x;
+      const fy = mapMode ? WH / 2 - 10 : gd.y - 10;
+      this.cam.x += (fx - this.cam.x) * Math.min(1, dt * 4);
+      this.cam.y += (fy - this.cam.y) * Math.min(1, dt * 4);
       this.clampCam();
     }
   }
@@ -603,7 +617,7 @@ export class IslandView {
     const span = WW + 90;
     for (let i = 0; i < 3; i++) {
       const x = ((((t * (3 + i) + i * 90) % span) + span) % span) - 45;
-      g.drawImage(a.clouds[i], Math.round(x), Math.round(200 + i * 44));
+      g.drawImage(a.clouds[i], Math.round(x), Math.round(WH - 150 + i * 44));
     }
     g.drawImage(a.base.canvas, 0, 0);
 
@@ -677,6 +691,21 @@ export class IslandView {
       for (const [dx, dy] of [[-r, 0], [r, 0], [0, -r * 0.6], [0, r * 0.6]]) g.fillRect(Math.round(m.x + dx), Math.round(m.y + dy), 1, 1);
       g.globalAlpha = 1;
     }
+    if (NATAL) {
+      // pisca-pisca no beiral da casa e neve caindo
+      const LIGHTS = ['#ff4a5a', '#ffe27a', '#7ae0ff', '#9aff8a'];
+      for (let i = 0; i < 14; i++) {
+        const on = Math.floor(t * 2.5 + i) % 3 !== 0;
+        g.fillStyle = on ? LIGHTS[i % 4] : '#3a2a48';
+        g.fillRect(86 + i * 3.5, 74 + (i % 2), 1, 1);
+      }
+      g.fillStyle = '#f4f8ff';
+      for (let i = 0; i < 70; i++) {
+        const sx = (i * 47.3 + Math.sin(t * 0.8 + i) * 6 + t * 4) % WW;
+        const sy = (i * 31.7 + t * (10 + (i % 5) * 3)) % WH;
+        g.fillRect(Math.round(sx), Math.round(sy), i % 7 === 0 ? 2 : 1, 1);
+      }
+    }
     if (Math.sin(t * 2.3) > 0.4) {
       g.fillStyle = '#c8d8ff';
       g.fillRect(POND.x - 8 + Math.round(Math.sin(t) * 4), POND.y + 3, 2, 1);
@@ -694,8 +723,7 @@ export class IslandView {
     g.globalAlpha = flick;
     for (const [x, y] of LAMPS) g.drawImage(a.lightLamp, Math.round(x - 15), Math.round(y - 19));
     g.globalAlpha = 0.8 + Math.sin(t * 3) * 0.15;
-    g.drawImage(a.lightPortal[0], 78 - 18, 256 - 18);
-    g.drawImage(a.lightPortal[1], 142 - 18, 256 - 18);
+    for (const pl of PLACES) if (pl.id.startsWith('arena')) g.drawImage(a.lightPortal[pl.id === 'arena-1' ? 0 : 1], pl.ax - 18, pl.ay - 30);
     g.globalAlpha = 0.6 + Math.sin(t * 5) * 0.25;
     g.drawImage(a.lightPortal[1], 110 - 18, 246 - 18);
     if (this.fade > 0) {
@@ -704,8 +732,8 @@ export class IslandView {
     }
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 0.92;
-    g.drawImage(a.clouds[3], Math.round(((t * 6 + 30) % span) - 45), 312);
-    g.drawImage(a.clouds[2], Math.round(((t * 4.5 + 120) % span) - 45), 326);
+    g.drawImage(a.clouds[3], Math.round(((t * 6 + 30) % span) - 45), WH - 22);
+    g.drawImage(a.clouds[2], Math.round(((t * 4.5 + 120) % span) - 45), WH - 10);
     g.globalAlpha = 1;
   }
 }

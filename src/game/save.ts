@@ -57,6 +57,10 @@ export interface SaveData {
   expeditions: ({ cardId: string; endsAt: number; hours: number } | null)[];
   /** Chefão: melhor dano do dia (uma tentativa com prêmio por dia) */
   boss: { date: string; best: number; claimed: boolean };
+  /** último presente pego na árvore de Natal */
+  natalGift: string;
+  /** time escolhido no começo da jornada */
+  team?: 'sonho' | 'pesadelo';
 }
 
 export const today = (): string => {
@@ -96,6 +100,7 @@ function defaults(): SaveData {
     tutorialDone: false,
     expeditions: [null, null, null],
     boss: { date: '', best: 0, claimed: false },
+    natalGift: '',
   };
 }
 

@@ -1,5 +1,7 @@
 import { LOOK_OPTIONS, guardianFrame, randomLook, type Facing, type Look, type LookKey } from '../pixel/guardian';
-import { cloudSprite, skyCanvas } from '../pixel/island';
+import { NATAL, cloudSprite, skyCanvas } from '../pixel/island';
+import { renderScene } from '../pixel/scenery';
+import { lampSprite } from '../pixel/battleArt';
 import { INK } from '../pixel/pixel';
 import { unitFrame } from '../pixel/units';
 import { h } from './dom';
@@ -133,8 +135,10 @@ function stageBg(): HTMLElement {
   return bg;
 }
 
-export function showOnboarding(root: HTMLElement, current: { name: string; look: Look }, onDone: (name: string, look: Look) => void): void {
-  const screen = h('div', 'screen onb');
+export type Team = 'sonho' | 'pesadelo';
+
+export function showOnboarding(root: HTMLElement, current: { name: string; look: Look }, onDone: (name: string, look: Look, team: Team) => void): void {
+  const screen = h('div', `screen onb ${NATAL ? 'natal' : ''}`);
   root.replaceChildren(screen);
   const look: Look = { ...current.look };
   let stopPreview: (() => void) | null = null;
@@ -154,7 +158,7 @@ export function showOnboarding(root: HTMLElement, current: { name: string; look:
     const sheep = h('img', 'onb-sheep px-img');
     sheep.src = unitFrame('carneirinho', 'player', 'walk', 1, false, INK).toDataURL();
     const wrap = h('div', 'onb-title', [
-      h('div', 'onb-logo', [h('b', '', 'SONHADORES'), h('small', '', 'cartas, sonhos e pesadelos')]),
+      h('div', 'onb-logo', [h('b', '', 'SONHADORES'), h('small', '', NATAL ? 'edição de Natal' : 'cartas, sonhos e pesadelos')]),
       h('div', 'onb-scene', [cloud, guard, h('span', 'onb-z', 'z'), sheep]),
       h('p', 'onb-tap', 'Toque para começar'),
       h('small', 'onb-ver', 'versão de teste'),
@@ -180,6 +184,57 @@ export function showOnboarding(root: HTMLElement, current: { name: string; look:
     ]);
   };
 
+  // 4) a história, em quadros (toque para avançar)
+  let chosenName = '';
+  const STORY: { img: () => HTMLCanvasElement; text: string }[] = [
+    { img: () => renderScene('sonho'), text: 'Toda noite, quando as crianças dormem, os sonhos ganham vida.' },
+    { img: () => renderScene('pesadelo'), text: 'Mas alguns sonhos apodrecem e viram Pesadelos, que querem apagar a luz de quem dorme.' },
+    {
+      img: () => {
+        const c = document.createElement('canvas');
+        c.width = 60;
+        c.height = 48;
+        const g = c.getContext('2d')!;
+        g.fillStyle = '#1a1448';
+        g.fillRect(0, 0, 60, 48);
+        g.drawImage(lampSprite('sonho', 'player', false), 6, 6);
+        g.drawImage(guardianFrame(look, 'down', -1, false), 34, 18);
+        return c;
+      },
+      text: 'As Lamparinas protegem cada sono. Você é um Guardião: precisa mantê-las acesas.',
+    },
+  ];
+  const story = (i: number): HTMLElement => {
+    const st = STORY[i];
+    const pic = h('img', 'story-img px-img');
+    pic.src = st.img().toDataURL();
+    const wrap = h('div', 'story', [
+      h('div', 'story-frame', [pic]),
+      h('p', 'story-text', st.text),
+      h('div', 'story-dots', STORY.map((_, k) => h('i', k === i ? 'on' : ''))),
+      h('small', 'onb-tap', 'Toque para continuar'),
+    ]);
+    wrap.addEventListener('click', () => go(() => (i + 1 < STORY.length ? story(i + 1) : teams())), { once: true });
+    return wrap;
+  };
+
+  // 5) escolha do time
+  const teams = (): HTMLElement => {
+    const card = (team: Team) => {
+      const pic = h('img', 'team-img px-img');
+      pic.src = guardianFrame(team === 'sonho' ? look : { ...look, cap: 6, pj: 4 }, 'down', -1, false).toDataURL();
+      const b = h('button', `team-card ${team}`, [
+        pic,
+        h('b', '', team === 'sonho' ? 'Time Sonho' : 'Time Pesadelo'),
+        h('small', '', team === 'sonho' ? 'Proteja, cure e encante.' : 'Assuste, roube e embosque.'),
+        h('em', '', team === 'sonho' ? 'Cartas do Sonho começam no nível 2' : 'Cartas do Pesadelo começam no nível 2'),
+      ]);
+      b.addEventListener('click', () => onDone(chosenName, look, team));
+      return b;
+    };
+    return h('div', 'onb-panel-wrap', [h('div', 'onb-logo small', [h('b', '', 'Escolha seu lado')]), h('div', 'team-row', [card('sonho'), card('pesadelo')]), h('p', 'onb-note', 'Dá para jogar com os dois lados. O time só dá um empurrãozinho.')]);
+  };
+
   // 3) criar o Guardião
   const create = (): HTMLElement => {
     const preview = guardianPreview(() => look, 7);
@@ -203,7 +258,8 @@ export function showOnboarding(root: HTMLElement, current: { name: string; look:
         return;
       }
       stopPreview?.();
-      onDone(name, look);
+      chosenName = name;
+      go(() => story(0));
     });
     return h('div', 'onb-create', [
       h('div', 'pp onb-panel wide', [

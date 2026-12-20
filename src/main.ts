@@ -146,10 +146,13 @@ else if (params.has('arena')) play(Number(params.get('arena')) || 1, params.has(
 else if (!first.profileDone || params.has('novo')) {
   // começo da jornada: título → entrar → criar o Guardião
   if (!first.profileDone) first.look = randomLook();
-  showOnboarding(root, first, (name, look) => {
+  showOnboarding(root, first, (name, look, team) => {
     const s = loadSave();
     s.name = name;
     s.look = look;
+    s.team = team;
+    // o time dá um empurrãozinho: as cartas iniciais do seu lado começam no nível 2
+    for (const c of Object.values(CARDS)) if (c.layer === team && !c.unlock && !c.event) s.cards[c.id].level = Math.max(2, s.cards[c.id].level);
     s.profileDone = true;
     writeSave(s);
     tutorial();

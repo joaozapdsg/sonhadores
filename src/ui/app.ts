@@ -28,7 +28,7 @@ import { loadSave, resetSave, today, writeSave, type PillowKind, type SaveData }
 import { lockIcon, checkIcon, dustIcon, gemIcon, pillowIcon, starIcon, tabIcon, trophyIcon } from '../pixel/icons';
 import { guardianPortrait } from '../pixel/guardian';
 import { unitFrame } from '../pixel/units';
-import type { PlaceId } from '../pixel/island';
+import { NATAL, type PlaceId } from '../pixel/island';
 import type { Layer } from '../sim/types';
 import type { BattleResult } from './battleScreen';
 import { h } from './dom';
@@ -105,7 +105,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
   });
   const tabBar = h('nav', 'app-tabs', tabBtns);
 
-  const screen = h('div', 'screen app', [h('div', 'app-sky'), top, page, tabBar, modalLayer, toastEl]);
+  const screen = h('div', `screen app ${NATAL ? 'natal' : ''}`, [h('div', 'app-sky'), top, page, tabBar, modalLayer, toastEl]);
   root.replaceChildren(screen);
 
   function syncTop(): void {
@@ -300,6 +300,10 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     labels.expedicao = { text: 'Expedições', sub: expDone ? `${expDone} voltou!` : expOut ? `${expOut} viajando` : undefined, alert: expDone > 0 || expOut + expDone < 3 };
     const bossToday = s.boss.date === today() && s.boss.claimed;
     labels.chefao = { text: 'Rei Pesadelo', sub: bossToday ? 'volte amanhã' : 'Chefão', alert: !bossToday };
+    if (NATAL) {
+      const gift = s.natalGift !== today();
+      labels.arvore = { text: 'Árvore de Natal', sub: gift ? 'presente!' : 'Feliz Natal', alert: gift };
+    }
     return {
       labels,
       mailFlag: bomDiaAvailable(s),
@@ -330,6 +334,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     else if (id === 'loja' || id === 'missoes' || id === 'cartas') go(id);
     else if (id === 'expedicao') showExpeditions(back);
     else if (id === 'chefao') showBossIntro(back);
+    else if (id === 'arvore') natalGift(back);
     else if (id.startsWith('arena-')) {
       const n = Number(id.split('-')[1]);
       currentArena = n;
@@ -788,7 +793,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       h('section', 'profile', [
         h('div', 'prof-head pp', [
           h('div', 'avatar-frame big', [img(guardianPortrait(s.look))]),
-          h('div', '', [h('b', 'prof-name', s.name), h('small', '', `Guardião nível ${s.level}`), h('div', 'prof-btns', [rename, wardrobe, tutBtn])]),
+          h('div', '', [h('b', 'prof-name', s.name), h('small', '', `Guardião nível ${s.level}${s.team ? ` · Time ${s.team === 'sonho' ? 'Sonho' : 'Pesadelo'}` : ''}`), h('div', 'prof-btns', [rename, wardrobe, tutBtn])]),
         ]),
         h('div', 'stat-grid', [
           stat('Troféus', String(s.trophies), trophyIcon()),
@@ -848,6 +853,19 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       close();
       refreshHome();
     });
+  }
+
+  // ---------------- presente de Natal (um por dia na árvore) ----------------
+  function natalGift(onClose?: () => void): void {
+    if (s.natalGift === today()) {
+      toast('Feliz Natal! Volte amanhã para outro presente');
+      onClose?.();
+      return;
+    }
+    s.natalGift = today();
+    const ids = ['rena', 'bonecoNeve', 'presente'];
+    const id = ids[Math.floor(Math.random() * ids.length)];
+    showReward('Presente de Natal', { dust: 80, gems: 3, cards: [{ id, copies: 2, shiny: !s.cards[id]?.shiny && Math.random() < 0.05 }] }, onClose);
   }
 
   // ---------------- Expedições ----------------

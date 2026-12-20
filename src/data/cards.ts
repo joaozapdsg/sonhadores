@@ -203,6 +203,17 @@ export const TOKENS: Record<string, CardDef> = {
     description: 'Saiu da Caixa de Música.',
     troop: { count: 1, hp: 260, damage: 60, speed: SPEED.media, range: 0.3, attackInterval: 1.1, radius: 0.35, flying: false, targetsAir: false },
   },
+  reiPesadelo: {
+    id: 'reiPesadelo',
+    name: 'Rei Pesadelo',
+    layer: 'pesadelo',
+    rarity: 'lendaria',
+    cost: 0,
+    color: 0x8a1a4a,
+    description: 'O Chefão da semana.',
+    troop: { count: 1, hp: 9000, damage: 210, speed: SPEED.lenta * 0.7, range: 0.6, attackInterval: 1.6, radius: 1.0, flying: false, targetsAir: true, splashRadius: 1.3, spawn: { cardId: 'caquinho', every: 7 } },
+    abilities: ['slowImmune'],
+  },
   caquinho: {
     id: 'caquinho',
     name: 'Caquinho',

@@ -232,7 +232,7 @@ export class BattleCanvas {
     const ak = 1 - tr.attackT / ATTACK_ANIM;
     const frame =
       state === 'attack' ? (ak < 0.3 ? 0 : ak < 0.65 ? 1 : 2) : state === 'idle' ? Math.floor(t * 1.6 + u.id * 0.7) : Math.floor(t * (u.troop.speed > 1.2 ? 10 : 7) + u.id * 1.7);
-    const img = unitFrame(u.card.id, u.side, state, frame, tr.flip);
+    const img = unitFrame(u.card.id, u.side, state, frame, tr.flip, undefined, !!u.card.shiny);
     const lunge = state === 'attack' && frame === 1 ? tr.lungeX * 2 : 0;
     const h = unitHeight(u.card.id);
     const float = u.flying ? 6 + Math.round(Math.sin(t * 4 + u.id)) : 0;
@@ -269,6 +269,17 @@ export class BattleCanvas {
     if (u.hidden) g.globalAlpha = 0.4 + Math.sin(t * 6) * 0.1;
     g.drawImage(tr.flashT > 0 ? flashOf(img) : img, x, y);
     g.globalAlpha = 1;
+    // Brilhante: estrelinhas piscando em volta
+    if (u.card.shiny) {
+      const k = (t * 1.7 + u.id * 0.37) % 1;
+      if (k < 0.45) {
+        const sx = x + ((u.id * 7 + Math.floor(t * 1.7) * 11) % img.width);
+        const sy = y + ((u.id * 5 + Math.floor(t * 1.7) * 7) % Math.max(1, img.height - 6));
+        g.fillStyle = '#fff6c2';
+        g.fillRect(sx, sy - 1, 1, 3);
+        g.fillRect(sx - 1, sy, 3, 1);
+      }
+    }
 
     // teia (lentidão)
     if (u.slowT > 0) {

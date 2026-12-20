@@ -1,6 +1,7 @@
 import type { CardDef, Rarity } from '../sim/types';
 import { INK, PixelCanvas, bayer, darker, lighter, mix, type Color } from './pixel';
 import { ART_H, ART_W, SPRITE, cardBackdrop, creatureSprite } from './sprites';
+import { shinyPixels } from './shiny';
 
 // Carta em resolução nativa: 72×100 px. O texto entra por cima em HTML (fonte pixel).
 export const CARD_W = 72;
@@ -427,14 +428,22 @@ function bigGem(p: PixelCanvas, cx: number, cy: number, r: number, c: Color, hal
   p.set(cx - 2, cy - 2, 0xffffff);
 }
 
-function artWindow(p: PixelCanvas, card: CardDef, x: number, y: number, w: number, h: number, tier: number, seed: number, spriteY: number): void {
+const shinySprites = new Map<string, PixelCanvas>();
+function artWindow(p: PixelCanvas, card: CardDef, x: number, y: number, w: number, h: number, tier: number, seed: number, spriteY: number, shiny = false): void {
   const bg = cardBackdrop(card.id, card.layer, seed);
   const ox = Math.floor((ART_W - w) / 2);
   const oy = Math.floor((ART_H - h) / 2);
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) p.set(x + i, y + j, bg.get(ox + i, oy + j) ?? INK);
   if (tier >= 3) holo(p, x, y, w, h);
   p.groundShadow(x + w / 2, y + h - 4, 12, 2.2, 0.5);
-  const s = creatureSprite(card.id);
+  let s = creatureSprite(card.id);
+  if (shiny) {
+    let ss = shinySprites.get(card.id);
+    if (!ss) shinySprites.set(card.id, (ss = shinyPixels(s)));
+    s = ss;
+    // véu dourado no fundo
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if ((i + j) % 4 === 0) p.set(x + i, y + j, mix(p.get(x + i, y + j) ?? INK, 0xffe27a, 0.25));
+  }
   const sx = x + Math.floor((w - SPRITE) / 2);
   for (let j = 0; j < SPRITE; j++)
     for (let i = 0; i < SPRITE; i++) {
@@ -443,12 +452,13 @@ function artWindow(p: PixelCanvas, card: CardDef, x: number, y: number, w: numbe
       const dy = spriteY + j;
       if (c !== null && dx >= x && dx < x + w && dy >= y && dy < y + h) p.set(dx, dy, c);
     }
+  if (shiny) for (const [i, j, z] of [[0.15, 0.2, 2], [0.85, 0.15, 3], [0.1, 0.75, 1], [0.88, 0.7, 2], [0.5, 0.1, 1]] as [number, number, 1 | 2 | 3][]) p.star(Math.round(x + i * w), Math.round(y + j * h), z, 0xfff6c2);
   // borda da janela: tinta + sombra interna em cima
   p.frameRect(x - 1, y - 1, w + 2, h + 2, INK);
   for (let i = 0; i < w; i++) p.set(x + i, y, mix(p.get(x + i, y) ?? INK, INK, 0.5));
 }
 
-export function renderFrontV2(card: CardDef, seed = 1, tier = 0): HTMLCanvasElement {
+export function renderFrontV2(card: CardDef, seed = 1, tier = 0, shiny = !!card.shiny): HTMLCanvasElement {
   const W = CARD_W;
   const H = CARD_H;
   const p = new PixelCanvas(W, H);
@@ -456,11 +466,12 @@ export function renderFrontV2(card: CardDef, seed = 1, tier = 0): HTMLCanvasElem
   const inside = bodyMask(W, H, 4, 5, 65, 88, tier, 18);
   fillBody(p, inside, pal, tier > 0 ? TRIM[tier] : null);
   // bolinha da camada e pedrinhas de raridade
-  p.ball(10, 10, 2, 2, pal.accent, { shine: false });
+  if (shiny) p.star(10, 10, 3, 0xffe27a);
+  else p.ball(10, 10, 2, 2, pal.accent, { shine: false });
   const n = RARITY_PIPS[card.rarity];
   for (let i = 0; i < n; i++) gem(p, 50 - i * 5, 10, 2, lighter(RARITY_METAL[card.rarity], 0.1));
   // ilustração
-  artWindow(p, card, 9, 15, 52, 43, tier, seed, 15 + 43 - SPRITE - 1);
+  artWindow(p, card, 9, 15, 52, 43, tier, seed, 15 + 43 - SPRITE - 1, shiny);
   // faixa com o nome (pontas dobradas saindo da carta)
   const rb = darker(pal.base, 0.15);
   for (const flip of [false, true]) {
@@ -503,14 +514,14 @@ export function renderFrontV2(card: CardDef, seed = 1, tier = 0): HTMLCanvasElem
   return p.toCanvas();
 }
 
-export function renderMiniV2(card: CardDef, tier = 0): HTMLCanvasElement {
+export function renderMiniV2(card: CardDef, tier = 0, shiny = !!card.shiny): HTMLCanvasElement {
   const W = MINI_W;
   const H = MINI_H;
   const p = new PixelCanvas(W, H);
   const pal = BODY[card.layer];
   const inside = bodyMask(W, H, 2, 3, 40, 52, tier, 11);
   fillBody(p, inside, pal, tier > 0 ? TRIM[tier] : null);
-  artWindow(p, card, 5, 6, 33, 38, tier, 2, 5);
+  artWindow(p, card, 5, 6, 33, 38, tier, 2, 5, shiny);
   // escudo de vida/dano
   const bc = darker(pal.base, 0.32);
   badgeShape(p, 19, 44, 21, 11, bc, false);

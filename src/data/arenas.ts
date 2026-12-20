@@ -17,6 +17,16 @@ export const ARENAS: ArenaDef[] = [
   },
 ];
 
+/** o covil do Chefão (fora da trilha de arenas) */
+export const BOSS_ARENA: ArenaDef = {
+  id: 99,
+  name: 'Covil do Rei Pesadelo',
+  rule: 'Cause o máximo de dano no Rei Pesadelo.',
+  rounds: ['pesadelo'],
+  trophies: 0,
+};
+
 export function getArena(id: number): ArenaDef {
+  if (id === BOSS_ARENA.id) return BOSS_ARENA;
   return ARENAS.find((a) => a.id === id) ?? ARENAS[0];
 }

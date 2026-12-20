@@ -16,6 +16,8 @@ export interface PillowSlot {
 export interface CardProgress {
   level: number;
   copies: number;
+  /** tem a versão Brilhante */
+  shiny?: boolean;
 }
 
 export interface DailyStats {
@@ -51,6 +53,10 @@ export interface SaveData {
   profileDone: boolean;
   /** já fez a primeira batalha guiada */
   tutorialDone: boolean;
+  /** cartas em expedição (3 vagas) */
+  expeditions: ({ cardId: string; endsAt: number; hours: number } | null)[];
+  /** Chefão: melhor dano do dia (uma tentativa com prêmio por dia) */
+  boss: { date: string; best: number; claimed: boolean };
 }
 
 export const today = (): string => {
@@ -88,6 +94,8 @@ function defaults(): SaveData {
     look: { ...DEFAULT_LOOK },
     profileDone: false,
     tutorialDone: false,
+    expeditions: [null, null, null],
+    boss: { date: '', best: 0, claimed: false },
   };
 }
 

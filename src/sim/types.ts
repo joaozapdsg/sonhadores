@@ -79,6 +79,8 @@ export interface CardDef {
   layerMods?: Partial<Record<Layer, LayerMod>>;
   /** nível da carta do jogador (muda o visual: moldura e forma) */
   level?: number;
+  /** versão Brilhante (só visual) */
+  shiny?: boolean;
 }
 
 export interface ArenaDef {

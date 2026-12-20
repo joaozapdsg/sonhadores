@@ -10,7 +10,7 @@ export const WH = 340;
 // layout
 // ------------------------------------------------------------------
 
-export type PlaceId = 'casa' | 'correio' | 'loja' | 'missoes' | 'cartas' | 'poco' | 'arena-1' | 'arena-2';
+export type PlaceId = 'casa' | 'correio' | 'loja' | 'missoes' | 'cartas' | 'poco' | 'arena-1' | 'arena-2' | 'expedicao' | 'chefao';
 
 export interface Rect {
   x: number;
@@ -40,6 +40,8 @@ export const PLACES: PlaceDef[] = [
   { id: 'poco', ax: 110, ay: 180, door: [110, 185], hit: { x: 99, y: 158, w: 22, h: 24 }, solid: [{ x: 101, y: 171, w: 18, h: 9 }] },
   { id: 'arena-1', ax: 78, ay: 268, door: [78, 274], hit: { x: 60, y: 226, w: 36, h: 44 }, solid: [{ x: 63, y: 254, w: 30, h: 14 }] },
   { id: 'arena-2', ax: 142, ay: 268, door: [142, 274], hit: { x: 124, y: 226, w: 36, h: 44 }, solid: [{ x: 127, y: 254, w: 30, h: 14 }] },
+  { id: 'expedicao', ax: 34, ay: 246, door: [38, 251], hit: { x: 20, y: 202, w: 30, h: 46 }, solid: [{ x: 28, y: 238, w: 13, h: 8 }] },
+  { id: 'chefao', ax: 110, ay: 252, door: [110, 258], hit: { x: 96, y: 228, w: 28, h: 26 }, solid: [{ x: 100, y: 244, w: 20, h: 8 }] },
 ];
 
 export const LAMPS: [number, number][] = [
@@ -50,7 +52,7 @@ export const LAMPS: [number, number][] = [
   [76, 182],
   [150, 160],
 ];
-export const SIGN: [number, number] = [110, 236];
+export const SIGN: [number, number] = [-200, -200]; // a placa saiu: no lugar dela fica a fenda do Chefão
 export const START: [number, number] = [110, 114];
 export const POND = { x: 168, y: 210, rx: 18, ry: 9 };
 export const GARDEN: Rect = { x: 122, y: 112, w: 30, h: 16 };
@@ -125,7 +127,7 @@ function scatter(seed: number, n: number, minGap: number, edgeBias: number, avoi
     const ex = (x - CX) / RX;
     const ey = (y - CY) / RY;
     if (Math.hypot(ex, ey) < edgeBias && r() > 0.15) continue;
-    if (PLACES.some((p) => x > p.hit.x - 8 && x < p.hit.x + p.hit.w + 8 && y > p.hit.y - 4 && y < p.hit.y + p.hit.h + 14)) continue;
+    if (PLACES.some((p) => x > p.hit.x - 10 && x < p.hit.x + p.hit.w + 10 && y > p.hit.y - 4 && y < p.hit.y + p.hit.h + 34)) continue;
     if (Math.hypot((x - POND.x) / (POND.rx + 10), (y - POND.y) / (POND.ry + 9)) < 1) continue;
     if (x > GARDEN.x - 8 && x < GARDEN.x + GARDEN.w + 8 && y > GARDEN.y - 4 && y < GARDEN.y + GARDEN.h + 12) continue;
     if (LAMPS.some(([lx, ly]) => Math.hypot(lx - x, ly - y) < 10)) continue;
@@ -809,4 +811,51 @@ export function lightSprite(rad: number, color: Color): HTMLCanvasElement {
     }
   g.putImageData(img, 0, 0);
   return c;
+}
+
+// ------------------------------------------------------------------
+// balão dos sonhos (Expedições) e fenda do Rei Pesadelo (Chefão)
+// ------------------------------------------------------------------
+
+export function balloonSprite(): Sprite {
+  const p = new PixelCanvas(30, 46);
+  // gomos listrados
+  for (let y = 1; y < 27; y++)
+    for (let x = 1; x < 29; x++) {
+      const nx = (x + 0.5 - 15) / 13.5;
+      const ny = (y + 0.5 - 13) / 12.5;
+      if (nx * nx + ny * ny > 1 && !(y > 18 && Math.abs(x - 15) < 13 - (y - 18) * 1.1)) continue;
+      const gore = Math.floor((x - 15) / (3.2 * Math.sqrt(Math.max(0.15, 1 - ny * ny))) + 10) % 2;
+      let c = gore ? 0xc8a8ff : 0xff9fd0;
+      if (nx < -0.4 && ny < 0) c = lighter(c, 0.18);
+      if (nx > 0.45) c = darker(c, 0.18);
+      p.set(x, y, c);
+    }
+  p.star(15, 11, 3, 0xffe27a);
+  p.set(15, 11, 0xffffff);
+  // cordas e cesta
+  for (const [x0, x1] of [[6, 10], [24, 20], [12, 13], [18, 17]]) p.line(x0, 26, x1, 36, 0x8a6a48);
+  p.rect(9, 36, 12, 8, 0xb07a50);
+  for (let x = 9; x < 21; x++) for (let y = 36; y < 44; y++) if ((x + y) % 3 === 0) p.set(x, y, 0x8a5a3c);
+  p.rect(9, 36, 12, 1, 0xd8a070);
+  p.ball(8, 40, 1.8, 2.2, 0xc8b090, { shine: false });
+  p.outline(INK);
+  return sprite(p, 15, 45);
+}
+
+export function riftSprite(): Sprite {
+  const p = new PixelCanvas(30, 26);
+  // rachadura no chão com o abismo vermelho
+  p.ball(15, 17, 13, 6.5, 0x1a0812, { shine: false });
+  p.ball(15, 17, 10, 4.5, 0x3a0a1a, { shine: false });
+  p.ball(15, 18, 6, 2.6, 0x8a1030, { shine: false });
+  p.ball(15, 18, 3, 1.3, 0xff3a5a, { shine: false });
+  for (const [x, y, dx, dy] of [[2, 16, -2, 2], [28, 17, 2, 1], [9, 11, -1, -3], [22, 12, 1, -3]]) p.line(x, y, x + dx * 2, y + dy, 0x1a0812);
+  // olhos e a ponta da coroa espiando
+  p.set(11, 15, 0xffd23a).set(12, 15, 0xffd23a).set(18, 15, 0xffd23a).set(19, 15, 0xffd23a);
+  for (const x of [11, 15, 19]) p.poly([[x - 1, 12], [x + 1, 12], [x, 8]], 0xffc23a);
+  p.rect(10, 12, 11, 2, 0xffc23a);
+  p.set(15, 9, 0xff3a5a);
+  p.outline(INK);
+  return sprite(p, 15, 24);
 }

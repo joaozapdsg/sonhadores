@@ -11,6 +11,7 @@ import {
   TREES,
   WH,
   WW,
+  balloonSprite,
   boardSprite,
   bushSprite,
   cloudSprite,
@@ -22,6 +23,7 @@ import {
   mailboxSprite,
   portalSprite,
   renderIslandBase,
+  riftSprite,
   shopSprite,
   signSprite,
   skyCanvas,
@@ -71,6 +73,8 @@ function makeArt() {
     shop: shopSprite(),
     board: [boardSprite(false), boardSprite(true)] as [Sprite, Sprite],
     well: wellSprite(),
+    balloon: balloonSprite(),
+    rift: riftSprite(),
     lamp: lampSprite(),
     sign: signSprite(),
     fence: fenceSprite(GARDEN.w, GARDEN.h),
@@ -456,6 +460,10 @@ export class IslandView {
         return a.shop;
       case 'poco':
         return a.well;
+      case 'expedicao':
+        return a.balloon;
+      case 'chefao':
+        return a.rift;
       default:
         return a.portal[this.portalKey(pl.id)];
     }
@@ -603,6 +611,10 @@ export class IslandView {
     const put = (sp: Sprite, x: number, y: number) => g.drawImage(sp.canvas, Math.round(x - sp.ax), Math.round(y - sp.ay));
     for (const pl of PLACES) {
       const sp = this.spriteOf(pl, a);
+      if (pl.id === 'expedicao') {
+        items.push({ y: pl.ay, fn: () => put(sp, pl.ax, pl.ay + Math.round(Math.sin(t * 1.6) * 1.2) - 1) });
+        continue;
+      }
       if (pl.id.startsWith('arena')) {
         const key = this.portalKey(pl.id);
         items.push({
@@ -684,6 +696,8 @@ export class IslandView {
     g.globalAlpha = 0.8 + Math.sin(t * 3) * 0.15;
     g.drawImage(a.lightPortal[0], 78 - 18, 256 - 18);
     g.drawImage(a.lightPortal[1], 142 - 18, 256 - 18);
+    g.globalAlpha = 0.6 + Math.sin(t * 5) * 0.25;
+    g.drawImage(a.lightPortal[1], 110 - 18, 246 - 18);
     if (this.fade > 0) {
       g.globalAlpha = flick * this.fade;
       g.drawImage(a.lightWarm, Math.round(gd.x - 20), Math.round(gd.y - 26));

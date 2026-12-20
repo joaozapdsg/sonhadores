@@ -9,6 +9,11 @@ import {
   anyUnlocking,
   applyReward,
   bomDiaAvailable,
+  pillowHours,
+  tonight,
+  EXP_HOURS,
+  expeditionReward,
+  BOSS_TIERS,
   deckProblem,
   gemsToOpen,
   rollPillow,
@@ -22,6 +27,7 @@ import {
 import { loadSave, resetSave, today, writeSave, type PillowKind, type SaveData } from '../game/save';
 import { checkIcon, dustIcon, gemIcon, pillowIcon, starIcon, tabIcon, trophyIcon } from '../pixel/icons';
 import { guardianPortrait } from '../pixel/guardian';
+import { unitFrame } from '../pixel/units';
 import type { PlaceId } from '../pixel/island';
 import type { Layer } from '../sim/types';
 import type { BattleResult } from './battleScreen';
@@ -38,6 +44,7 @@ export type Tab = 'loja' | 'cartas' | 'jogar' | 'missoes' | 'perfil';
 export interface AppNav {
   play: (arenaId: number) => void;
   tutorial: () => void;
+  boss: () => void;
 }
 
 const img = (src: string, cls = '') => {
@@ -64,7 +71,7 @@ let spawnNext: PlaceId | undefined;
 let introDone = false;
 let hintShown = false;
 
-export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', after?: { result: BattleResult; rewards: MatchRewards }): void {
+export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', after?: { result: BattleResult; rewards: MatchRewards }, bossAfter?: { damage: number; killed: boolean; rewards: string[] }): void {
   cleanupTimer?.();
   if (after) spawnNext = `arena-${after.result.arenaId}` as PlaceId;
   const s: SaveData = loadSave();
@@ -184,6 +191,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
 
   /** abre um travesseiro: chacoalha, estoura e revela o que veio dentro */
   function openPillow(kind: PillowKind, reward: Reward = rollPillow(kind)): void {
+    const wasShiny = new Set(Object.keys(s.cards).filter((id) => s.cards[id].shiny));
     applyReward(s, reward);
     save();
     syncTop();
@@ -202,7 +210,19 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
         const items: HTMLElement[] = [];
         if (reward.dust) items.push(h('div', 'loot money', [img(dustIcon()), h('b', '', `+${reward.dust}`), h('small', '', 'Poeira')]));
         if (reward.gems) items.push(h('div', 'loot money', [img(gemIcon()), h('b', '', `+${reward.gems}`), h('small', '', 'Gemas')]));
-        for (const c of reward.cards) items.push(h('div', 'loot card', [pixelMini(CARDS[c.id]), h('b', 'loot-n', `×${c.copies}`)]));
+        let gotShiny = false;
+        for (const c of reward.cards) {
+          const first = c.shiny && !wasShiny.has(c.id);
+          if (first) gotShiny = true;
+          items.push(h('div', `loot card ${first ? 'shiny' : ''}`, [pixelMini(CARDS[c.id], s.cards[c.id].level, !!c.shiny), h('b', 'loot-n', `×${c.copies}`), first ? h('span', 'loot-shiny', 'BRILHANTE!') : h('i')]));
+        }
+        if (gotShiny) {
+          setTimeout(() => {
+            const stop = confetti(modalLayer, 90);
+            sfx('levelup');
+            setTimeout(stop, 5000);
+          }, 400);
+        }
         items.forEach((it, i) => (it.style.animationDelay = `${i * 0.12}s`));
         const ok = h('button', 'btn primary', 'Pegar');
         ok.addEventListener('click', () => {
@@ -273,6 +293,12 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       const locked = s.trophies < ar.trophies;
       labels[`arena-${ar.id}` as PlaceId] = { text: ar.name, sub: locked ? `${ar.trophies} troféus` : `Arena ${ar.id}`, dim: locked };
     }
+    const now = Date.now();
+    const expDone = s.expeditions.filter((e) => e && e.endsAt <= now).length;
+    const expOut = s.expeditions.filter((e) => e && e.endsAt > now).length;
+    labels.expedicao = { text: 'Expedições', sub: expDone ? `${expDone} voltou!` : expOut ? `${expOut} viajando` : undefined, alert: expDone > 0 || expOut + expDone < 3 };
+    const bossToday = s.boss.date === today() && s.boss.claimed;
+    labels.chefao = { text: 'Rei Pesadelo', sub: bossToday ? 'volte amanhã' : 'Chefão', alert: !bossToday };
     return {
       labels,
       mailFlag: bomDiaAvailable(s),
@@ -301,6 +327,8 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     if (id === 'casa') showBed(back);
     else if (id === 'correio') showBomDia(back);
     else if (id === 'loja' || id === 'missoes' || id === 'cartas') go(id);
+    else if (id === 'expedicao') showExpeditions(back);
+    else if (id === 'chefao') showBossIntro(back);
     else if (id.startsWith('arena-')) {
       const n = Number(id.split('-')[1]);
       currentArena = n;
@@ -377,22 +405,25 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     });
     const firstVisit = !hintShown;
     hintShown = true;
-    page.replaceChildren(h('section', 'home-isle', [island.el, road, h('div', 'isle-bottom', [prev, play, nxt]), firstVisit ? h('div', 'isle-hint', 'Toque no chão para andar') : h('i')]));
+    const night = tonight();
+    const nightChip = h('button', 'night-chip well', [h('i', 'night-moon'), h('b', '', night.name)]);
+    nightChip.addEventListener('click', () => toast(night.desc));
+    page.replaceChildren(h('section', 'home-isle', [island.el, road, nightChip, h('div', 'isle-bottom', [prev, play, nxt]), firstVisit ? h('div', 'isle-hint', 'Toque no chão para andar') : h('i')]));
   }
 
   function pillowSlot(p: SaveData['pillows'][number], i: number): HTMLElement {
     if (!p) return h('div', 'pillow-slot empty', [img(pillowIcon('fronha'), 'ghost'), h('small', '', 'Vazio'), h('i', '', 'Vença p/ ganhar')]);
     const def = PILLOWS[p.kind];
-    const el = h('button', `pillow-slot k-${p.kind}`, [img(pillowIcon(p.kind), 'pillow-img'), h('small', 'p-name', def.name.replace('Travesseiro ', '')), h('b', 'p-time', `${def.hours}h`)]);
+    const el = h('button', `pillow-slot k-${p.kind}`, [img(pillowIcon(p.kind), 'pillow-img'), h('small', 'p-name', def.name.replace('Travesseiro ', '')), h("b", "p-time", `${pillowHours(p.kind)}h`)]);
     el.addEventListener('click', () => {
       const slot = s.pillows[i]!;
       if (slot.readyAt === null) {
         if (anyUnlocking(s)) {
-          const gems = gemsToOpen(def.hours * 3600000);
+          const gems = gemsToOpen(pillowHours(p.kind) * 3600000);
           confirmBox(def.name, `Já tem um travesseiro abrindo. Abrir este agora por ${gems} gemas?`, `Abrir (${gems} 💎)`, () => openNowFor(i, gems));
           return;
         }
-        slot.readyAt = Date.now() + def.hours * 3600000;
+        slot.readyAt = Date.now() + pillowHours(slot.kind) * 3600000;
         save();
         toast(`Dormindo em cima do ${def.name}...`);
         refreshHome();
@@ -430,7 +461,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       const t = el.querySelector('.p-time') as HTMLElement | null;
       if (!t) return;
       if (p.readyAt === null) {
-        t.textContent = anyUnlocking(s) ? `${PILLOWS[p.kind].hours}h` : 'Dormir';
+        t.textContent = anyUnlocking(s) ? `${pillowHours(p.kind)}h` : "Dormir";
         el.classList.toggle('can-start', !anyUnlocking(s));
       } else if (p.readyAt > Date.now()) {
         t.textContent = fmtTime(p.readyAt - Date.now());
@@ -557,7 +588,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       return b;
     };
     const slots = deck.map((id, i) => {
-      const el = h('button', `deck-slot ${picking ? 'pick' : ''}`, [pixelMini(CARDS[id], s.cards[id].level), levelBadge(id)]);
+      const el = h('button', `deck-slot ${picking ? 'pick' : ''}`, [pixelMini(CARDS[id], s.cards[id].level, !!s.cards[id].shiny), levelBadge(id)]);
       el.addEventListener('click', () => {
         if (!picking) {
           inspecting = inspecting === id ? null : id;
@@ -578,7 +609,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       const inThis = deck.includes(c.id);
       const inOther = s.decks[other].includes(c.id);
       const el = h('button', `pool-card ${inThis ? 'in' : ''} ${picking === c.id ? 'picked' : ''}`, [
-        pixelMini(c, s.cards[c.id].level),
+        pixelMini(c, s.cards[c.id].level, !!s.cards[c.id].shiny),
         levelBadge(c.id),
         inThis ? h('span', 'pool-tag', 'No deck') : inOther ? h('span', 'pool-tag other', `No ${LAYER_NAME[other]}`) : h('i'),
       ]);
@@ -617,19 +648,21 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
         const can = cost && p.copies >= cost.copies && s.dust >= cost.dust;
         const bar = h('div', `copies ${can ? 'can' : ''}`, [h('i', 'copies-fill'), h('span', '', cost ? `${p.copies}/${cost.copies}` : 'MÁX')]);
         (bar.querySelector('.copies-fill') as HTMLElement).style.width = `${pct * 100}%`;
-        const el = h('button', 'col-item', [pixelCard(c, { number: i + 1, total: ALL_CARDS.length, level: p.level }), levelBadge(c.id), bar]);
+        const el = h('button', 'col-item', [pixelCard(c, { number: i + 1, total: ALL_CARDS.length, level: p.level, shiny: !!p.shiny }), levelBadge(c.id), bar]);
         el.addEventListener('click', () => cardViewer(i));
         return el;
       }),
     );
-    return h('div', 'collection2', [grid]);
+    const shinyN = ALL_CARDS.filter((c) => s.cards[c.id].shiny).length;
+    const head = h('div', 'col-head', [h('span', 'shiny-count', [h('i', 'shiny-star'), h('b', '', `${shinyN}/${ALL_CARDS.length}`), h('small', '', 'Brilhantes')])]);
+    return h('div', 'collection2', [head, grid]);
   }
 
   function cardViewer(i: number): void {
     const c = ALL_CARDS[i];
     const p = s.cards[c.id];
     const cost = upgradeCost(p.level);
-    const big = pixelCard(c, { number: i + 1, total: ALL_CARDS.length, interactive: true, level: p.level });
+    const big = pixelCard(c, { number: i + 1, total: ALL_CARDS.length, interactive: true, level: p.level, shiny: !!p.shiny });
     big.classList.add('big');
     const tier = tierOf(p.level);
     // trilha dos 5 visuais (só ícones: o atual aceso, os próximos apagados)
@@ -658,7 +691,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
       save();
       syncTop();
       close();
-      upgradeCeremony(modalLayer, c, from, p.level, () => cardsPage());
+      upgradeCeremony(modalLayer, { ...c, shiny: !!p.shiny }, from, p.level, () => cardsPage());
     });
   }
 
@@ -779,6 +812,144 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     });
   }
 
+  // ---------------- prêmio genérico (expedição, chefão) ----------------
+  function showReward(title: string, reward: Reward, onDone?: () => void): void {
+    const wasShiny = new Set(Object.keys(s.cards).filter((id) => s.cards[id].shiny));
+    applyReward(s, reward);
+    save();
+    syncTop();
+    const items: HTMLElement[] = [];
+    if (reward.dust) items.push(h('div', 'loot money', [img(dustIcon()), h('b', '', `+${reward.dust}`), h('small', '', 'Poeira')]));
+    if (reward.gems) items.push(h('div', 'loot money', [img(gemIcon()), h('b', '', `+${reward.gems}`), h('small', '', 'Gemas')]));
+    let gotShiny = false;
+    for (const c of reward.cards) {
+      const first = c.shiny && !wasShiny.has(c.id);
+      if (first) gotShiny = true;
+      items.push(h('div', `loot card ${first ? 'shiny' : ''}`, [pixelMini(CARDS[c.id], s.cards[c.id].level, !!s.cards[c.id].shiny), h('b', 'loot-n', `×${c.copies}`), first ? h('span', 'loot-shiny', 'BRILHANTE!') : h('i')]));
+    }
+    items.forEach((it, i) => (it.style.animationDelay = `${i * 0.12}s`));
+    const ok = h('button', 'btn primary', 'Pegar');
+    const close = modal(title, [h('div', 'loot-grid', items), ok], '', onDone);
+    sfx('pillowBurst');
+    if (gotShiny)
+      setTimeout(() => {
+        const stop = confetti(modalLayer, 90);
+        sfx('levelup');
+        setTimeout(stop, 5000);
+      }, 400);
+    ok.addEventListener('click', () => {
+      close();
+      refreshHome();
+    });
+  }
+
+  // ---------------- Expedições ----------------
+  function showExpeditions(onClose?: () => void): void {
+    const body = h('div', 'exp-list');
+    const draw = () => {
+      const now = Date.now();
+      body.replaceChildren(
+        ...s.expeditions.map((e, i) => {
+          if (!e) {
+            const b = h('button', 'exp-slot empty', [h('b', '', '+'), h('small', '', 'Enviar carta')]);
+            b.addEventListener('click', () => pickExpedition(i, draw));
+            return b;
+          }
+          const card = CARDS[e.cardId];
+          const lv = s.cards[e.cardId].level;
+          if (e.endsAt <= now) {
+            const b = h('button', 'exp-slot done', [pixelMini(card, lv, !!s.cards[e.cardId].shiny), h('div', 'exp-info', [h('b', '', 'Voltou!'), h('span', 'btn small primary', 'Recolher')])]);
+            b.addEventListener('click', () => {
+              const rw = expeditionReward(s, e.cardId, e.hours);
+              s.expeditions[i] = null;
+              save();
+              draw();
+              showReward(`${card.name} voltou`, rw);
+            });
+            return b;
+          }
+          const pct = 1 - (e.endsAt - now) / (e.hours * 3600000);
+          const bar = h('div', 'upg-bar', [h('i', 'fill'), h('span', '', fmtTime(e.endsAt - now))]);
+          (bar.firstChild as HTMLElement).style.width = `${Math.max(2, pct * 100)}%`;
+          return h('div', 'exp-slot', [pixelMini(card, lv, !!s.cards[e.cardId].shiny), h('div', 'exp-info', [h('b', '', `${e.hours}h de viagem`), bar])]);
+        }),
+      );
+    };
+    draw();
+    const tick = window.setInterval(draw, 1000);
+    modal('Expedições', [body], 'exp-modal', () => {
+      window.clearInterval(tick);
+      refreshIsland();
+      onClose?.();
+    });
+  }
+
+  function pickExpedition(slot: number, redraw: () => void): void {
+    const busy = new Set(s.expeditions.filter(Boolean).map((e) => e!.cardId));
+    let chosen: string | null = null;
+    const times = h('div', 'exp-times');
+    const grid = h(
+      'div',
+      'exp-pick',
+      ALL_CARDS.filter((c) => !busy.has(c.id)).map((c) => {
+        const b = h('button', 'exp-card', [pixelMini(c, s.cards[c.id].level, !!s.cards[c.id].shiny)]);
+        b.addEventListener('click', () => {
+          chosen = c.id;
+          grid.querySelectorAll('.exp-card').forEach((x) => x.classList.toggle('on', x === b));
+          times.classList.add('show');
+        });
+        return b;
+      }),
+    );
+    const close = modal('Enviar em expedição', [grid, times], 'exp-modal');
+    times.append(
+      ...EXP_HOURS.map((hrs) => {
+        const b = h('button', 'btn small', [h('b', '', `${hrs}h`), h('em', '', [img(dustIcon()), h('span', '', `~${hrs * 45}`)])]);
+        b.addEventListener('click', () => {
+          if (!chosen) return;
+          s.expeditions[slot] = { cardId: chosen, endsAt: Date.now() + hrs * 3600000, hours: hrs };
+          save();
+          close();
+          redraw();
+          sfx('portal');
+        });
+        return b;
+      }),
+    );
+  }
+
+  // ---------------- Chefão ----------------
+  function showBossIntro(onClose?: () => void): void {
+    const claimed = s.boss.date === today() && s.boss.claimed;
+    const boss = h('img', 'boss-art px-img');
+    boss.src = unitFrame('reiPesadelo', 'enemy', 'idle', 0, false).toDataURL();
+    const tiers = h(
+      'div',
+      'boss-tiers',
+      BOSS_TIERS.map((t, i) => h('div', 'boss-tier', [h('b', '', i === 2 ? 'Derrotar' : `${t.dmg} de dano`), h('small', '', t.label)])),
+    );
+    const go2 = h('button', 'btn primary', claimed ? 'Jogar sem prêmio' : 'Enfrentar');
+    const close = modal('Rei Pesadelo', [boss, tiers, claimed ? h('p', 'hint', 'Prêmio de hoje já pego') : h('i'), go2], 'boss-modal', onClose);
+    go2.addEventListener('click', () => {
+      close();
+      cleanupTimer?.();
+      nav.boss();
+    });
+  }
+
+  function showBossResult(r: { damage: number; killed: boolean; rewards: string[] }): void {
+    const n = h('b', 'boss-dmg', '0');
+    const body = h('div', 'res', [h('small', 'hint', 'Dano no Rei Pesadelo'), n, r.rewards.length ? h('div', 'boss-got', r.rewards.map((x) => h('span', '', x))) : h('p', 'hint', r.killed ? '' : 'Sem prêmio desta vez')]);
+    modal(r.killed ? 'Rei derrotado!' : 'Fim do combate', [body, h('button', 'btn primary', 'Continuar')], `result-modal ${r.killed ? 'player' : 'draw'}`);
+    countUp(n, 0, r.damage, 1100);
+    if (r.killed) {
+      const stop = confetti(modalLayer, 80);
+      setTimeout(stop, 5000);
+      sfx('victory');
+    } else sfx('round');
+    (modalLayer.querySelector('.result-modal .btn.primary') as HTMLElement)?.addEventListener('click', () => (modalLayer.querySelector('.modal-back') as HTMLElement)?.click());
+  }
+
   // ---------------- resultado da partida (por cima do início) ----------------
   function showResult(r: BattleResult, rw: MatchRewards): void {
     const win = r.winner === 'player';
@@ -797,6 +968,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
     const gains = h('div', 'gains', [
       h('div', 'gain', [img(trophyIcon()), trophyN]),
       h('div', 'gain', [img(starIcon()), xpN]),
+      h('div', 'gain', [img(dustIcon()), h('b', '', `+${rw.dust}`)]),
       ...(rw.pillow ? [h('div', 'gain pillow', [img(pillowIcon(rw.pillow))])] : []),
     ]);
     const again = h('button', 'btn primary', 'Jogar de novo');
@@ -835,6 +1007,7 @@ export function showApp(root: HTMLElement, nav: AppNav, tab: Tab = 'jogar', afte
   }
 
   go(tab);
-  if (after) showResult(after.result, after.rewards);
+  if (bossAfter) showBossResult(bossAfter);
+  else if (after) showResult(after.result, after.rewards);
   else if (bomDiaAvailable(s) && tab === 'jogar') setTimeout(() => showBomDia(), introDone ? 2600 : 600);
 }

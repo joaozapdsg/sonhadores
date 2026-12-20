@@ -9,7 +9,7 @@ import { h } from './dom';
 import { cardInfo, pixelMini } from './pixelCard';
 import { SheepMeter } from '../pixel/sheepMeter';
 import { renderCardBackV2 } from '../pixel/cardRender';
-import { CARDS } from '../data/cards';
+import { CARDS, TOKENS } from '../data/cards';
 import type { Look } from '../pixel/guardian';
 import { runTutorial } from './tutorial';
 import { meltMusic, playMusic, sfx, voice } from '../audio/sound';
@@ -26,6 +26,9 @@ export interface BattleResult {
   kos: number;
   lucidPlayed: number;
   lampDamage: number;
+  /** modo Chefão: dano causado no Rei Pesadelo */
+  bossDamage?: number;
+  bossKilled?: boolean;
 }
 
 type Phase = 'intro' | 'play' | 'roundEnd' | 'transition' | 'done';
@@ -37,7 +40,7 @@ export function startBattle(
   decks: { player: Decks; enemy: Decks },
   onEnd: (r: BattleResult) => void,
   onQuit: () => void,
-  opts: { tutorial?: { look: Look } } = {},
+  opts: { tutorial?: { look: Look }; boss?: boolean } = {},
 ): () => void {
   const arena = getArena(arenaId);
   const match = new Match(arena, decks);
@@ -45,7 +48,12 @@ export function startBattle(
   let lampDamage = 0;
   let battle = match.battle;
   const tutorialOn = !!opts.tutorial;
-  let bot: Bot | null = tutorialOn ? null : new Bot(battle, 'enemy', DIFFICULTIES.desperto);
+  const bossOn = !!opts.boss;
+  let bot: Bot | null = tutorialOn || bossOn ? null : new Bot(battle, 'enemy', DIFFICULTIES.desperto);
+  let bossSpawned = false;
+  let bossKilled = false;
+  const BOSS_HP = TOKENS.reiPesadelo.troop!.hp;
+  const bossUnit = () => battle.units.find((u) => u.card.id === 'reiPesadelo');
   let paused = false;
   let tut: ReturnType<typeof runTutorial> | null = null;
   let demoBot = demo ? new Bot(battle, 'player', DIFFICULTIES.desperto) : null;
@@ -64,7 +72,7 @@ export function startBattle(
     onQuit();
   });
   const top = h('header', 'b-top', [
-    h('div', 'b-side enemy', [h('b', '', 'Bot'), enemyScore]),
+    h('div', 'b-side enemy', [h('b', '', bossOn ? 'Chefão' : 'Bot'), enemyScore]),
     h('div', 'b-clock', [roundTag, timer, timerSub]),
     h('div', 'b-side player', [h('b', '', 'Você'), playerScore]),
   ]);
@@ -423,7 +431,7 @@ export function startBattle(
     if (dk === 'warn') sfx('flicker', 0.18);
     const live = phase === 'play' || phase === 'roundEnd';
     const cur = (side: 'player' | 'enemy') => match.total(side) + (live && match.results.length === match.round ? battle.score(side) : 0);
-    enemyScore.textContent = String(cur('enemy'));
+    enemyScore.textContent = bossOn ? `${Math.max(0, Math.ceil(bossUnit()?.hp ?? (bossKilled ? 0 : BOSS_HP)))}` : String(cur('enemy'));
     playerScore.textContent = String(cur('player'));
   }
 
@@ -526,7 +534,23 @@ export function startBattle(
     last = now;
     phaseT += dt;
 
-    if (phase === 'intro' && phaseT > 1.7) phase = 'play';
+    if (phase === 'intro' && phaseT > 1.7) {
+      phase = 'play';
+      if (bossOn && !bossSpawned) {
+        // o Rei Pesadelo sai da fenda no campo inimigo
+        const es = battle.sides.enemy;
+        es.hand[0] = TOKENS.reiPesadelo;
+        es.energy = 10;
+        battle.playCard('enemy', 0, 5.5, 3.2);
+        bossSpawned = true;
+        sfx('apagao');
+      }
+    }
+    if (bossOn && bossSpawned && phase === 'play' && !bossUnit() && !bossKilled) {
+      bossKilled = true;
+      battle.ended = true;
+      battle.winner = 'player';
+    }
     tut?.update(dt);
     if (phase === 'play' && !paused) {
       acc += dt;
@@ -574,6 +598,8 @@ export function startBattle(
       kos: match.results.filter((x) => x.ko === 'player').length,
       lucidPlayed,
       lampDamage,
+      bossDamage: bossOn ? (bossKilled ? BOSS_HP : Math.round(BOSS_HP - Math.max(0, bossUnit()?.hp ?? BOSS_HP))) : undefined,
+      bossKilled: bossOn ? bossKilled : undefined,
     };
     cleanup();
     onEnd(r);

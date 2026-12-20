@@ -1,5 +1,6 @@
 import type { Side } from '../sim/types';
 import { INK, PixelCanvas, bayer, darker, lighter, mix, type Color } from './pixel';
+import { shinyColor } from './shiny';
 
 // Personagens em campo, desenhados com volume (4 tons por material, luz de cima à esquerda).
 // O time aparece numa peça de roupa (touca, coleira, aparelho, marca), não no contorno.
@@ -535,6 +536,39 @@ const DESIGNS: Record<string, Design> = {
     },
   },
 
+  // Rei Pesadelo (Chefão): bola de sombra gigante, coroa torta, capa e bocão
+  reiPesadelo: {
+    w: 40,
+    h: 40,
+    draw: (p, s) => {
+      const y = walkBob(s) * 2 + breathe(s);
+      const [a, b] = stride(s);
+      const BODY = 0x2a1438;
+      // capa
+      p.poly([[4, 18 + y], [36, 18 + y], [40, 39], [0, 39]], 0x5a0a2a);
+      for (let x = 1; x < 40; x += 4) p.set(x, 38, 0x8a1a4a).set(x + 1, 37, 0x8a1a4a);
+      for (const [x, d] of [[12, a], [26, b]]) orb(p, x + d / 2, 37, 4.4, 2.6, darker(BODY, 0.1));
+      orb(p, 20, 21 + y, 15, 14, BODY);
+      // chifres
+      for (const dir of [-1, 1]) p.line(20 + dir * 9, 10 + y, 20 + dir * 15, 1 + y, 0xe8d8c0).line(20 + dir * 10, 10 + y, 20 + dir * 16, 2 + y, 0xc8b8a0);
+      // coroa
+      p.rect(11, 6 + y, 18, 4, 0xffc23a);
+      for (const x of [12, 17, 22, 27]) p.poly([[x - 1, 6 + y], [x + 2, 6 + y], [x + 0.5, 1 + y]], 0xffc23a);
+      p.rect(11, 9 + y, 18, 1, 0xb07a20);
+      p.set(15, 7 + y, 0xff3a5a).set(20, 7 + y, 0x7ae0ff).set(25, 7 + y, 0xff3a5a);
+      // olhos
+      const rage = s.kind === 'attack' && s.f === 1;
+      for (const x of [13, 24]) {
+        p.rect(x, 16 + y, 4, 3, rage ? 0xff3a5a : 0xffd23a);
+        p.rect(x + 1, 17 + y, 2, 1, INK);
+      }
+      // bocão
+      p.rect(11, 25 + y, 18, rage ? 7 : 4, 0x140010);
+      for (let x = 11; x < 29; x += 2) p.set(x, 25 + y, W).set(x + 1, (rage ? 31 : 28) + y, W);
+      if (rage) slash(p, 33, 22 + y, 9, -1.1, 1.2);
+    },
+  },
+
   // Caquinho: pedaço de porcelana pulando, com um olhinho
   caquinho: {
     w: 9,
@@ -553,10 +587,10 @@ const DESIGNS: Record<string, Design> = {
 
 const cache = new Map<string, HTMLCanvasElement>();
 
-export function unitFrame(cardId: string, side: Side, state: UnitState, frame: number, flip: boolean, line: Color = INK): HTMLCanvasElement {
+export function unitFrame(cardId: string, side: Side, state: UnitState, frame: number, flip: boolean, line: Color = INK, shiny = false): HTMLCanvasElement {
   const d = DESIGNS[cardId] ?? DESIGNS.carneirinho;
   const f = state === 'idle' ? frame % 2 : state === 'attack' ? Math.min(2, Math.max(0, frame)) : ((frame % 4) + 4) % 4;
-  const key = `${cardId}|${side}|${state}|${f}|${flip}|${line}`;
+  const key = `${cardId}|${side}|${state}|${f}|${flip}|${line}|${shiny}`;
   let c = cache.get(key);
   if (!c) {
     const tmp = new PixelCanvas(d.w + 10, d.h + 8);
@@ -565,6 +599,11 @@ export function unitFrame(cardId: string, side: Side, state: UnitState, frame: n
     d.draw(tmp, { kind: state, f }, TEAM_PAL[side]);
     tmp.ox = 0;
     tmp.oy = 0;
+    if (shiny) {
+      // Brilhante: outra paleta, mas a peça do time continua na cor do time
+      const keep = new Set<Color>([TEAM_PAL[side].m, TEAM_PAL[side].l, TEAM_PAL[side].d]);
+      for (let i = 0; i < tmp.px.length; i++) if (tmp.px[i] !== null) tmp.px[i] = shinyColor(tmp.px[i]!, keep);
+    }
     const p = new PixelCanvas(d.w + 12, d.h + 10);
     p.blit(tmp, 1, 1, flip);
     p.outline(line);

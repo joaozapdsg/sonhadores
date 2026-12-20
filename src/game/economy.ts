@@ -37,7 +37,7 @@ export function gemsToOpen(msLeft: number): number {
 export interface Reward {
   dust: number;
   gems: number;
-  cards: { id: string; copies: number }[];
+  cards: { id: string; copies: number; shiny?: boolean }[];
 }
 
 const rnd = (a: number, b: number) => Math.round(a + Math.random() * (b - a));
@@ -64,17 +64,26 @@ export function rollPillow(kind: PillowKind): Reward {
     picks.set(c.id, (picks.get(c.id) ?? 0) + Math.min(n, left));
     left -= Math.min(n, left);
   }
+  const cards: Reward['cards'] = [...picks].map(([id, copies]) => ({ id, copies }));
+  // Brilhante: raríssima, mais provável nos travesseiros melhores
+  if (Math.random() < SHINY_CHANCE[kind]) cards[0].shiny = true;
   return {
     dust: rnd(def.dust[0], def.dust[1]),
     gems: def.gems ? rnd(def.gems[0], def.gems[1]) : 0,
-    cards: [...picks].map(([id, copies]) => ({ id, copies })),
+    cards,
   };
 }
+
+/** chance de vir uma carta Brilhante em cada travesseiro */
+export const SHINY_CHANCE: Record<PillowKind, number> = { fronha: 1 / 120, fofo: 1 / 70, plumas: 1 / 40, estrelado: 1 / 18 };
 
 export function applyReward(s: SaveData, r: Reward): void {
   s.dust += r.dust;
   s.gems += r.gems;
-  for (const c of r.cards) s.cards[c.id].copies += c.copies;
+  for (const c of r.cards) {
+    s.cards[c.id].copies += c.copies;
+    if (c.shiny) s.cards[c.id].shiny = true;
+  }
 }
 
 /** guarda um travesseiro no primeiro espaço vazio; false se estiver tudo cheio */
@@ -201,7 +210,7 @@ export function leveled(card: CardDef, level: number): CardDef {
 }
 
 export function playerDecks(s: SaveData): Decks {
-  const mk = (ids: string[]) => ids.map((id) => leveled(CARDS[id], s.cards[id]?.level ?? 1));
+  const mk = (ids: string[]) => ids.map((id) => nightBuff({ ...leveled(CARDS[id], s.cards[id]?.level ?? 1), shiny: !!s.cards[id]?.shiny }));
   return { sonho: mk(s.decks.sonho), pesadelo: mk(s.decks.pesadelo) };
 }
 
@@ -240,13 +249,15 @@ export interface MatchReport {
 export interface MatchRewards {
   trophyDelta: number;
   xp: number;
+  dust: number;
   levelUp: boolean;
   pillow: PillowKind | null;
   pillowLost: boolean;
 }
 
 export function applyMatch(s: SaveData, r: MatchReport): MatchRewards {
-  const out: MatchRewards = { trophyDelta: 0, xp: 0, levelUp: false, pillow: null, pillowLost: false };
+  const out: MatchRewards = { trophyDelta: 0, xp: 0, dust: 0, levelUp: false, pillow: null, pillowLost: false };
+  const night = tonight();
   if (r.winner === 'player') {
     out.trophyDelta = TROPHY_WIN;
     s.wins++;
@@ -264,6 +275,11 @@ export function applyMatch(s: SaveData, r: MatchReport): MatchRewards {
     s.draws++;
     out.xp = 12;
   }
+  // Poeira por partida (a Noite dos Carneirinhos triplica; a Noite Calma dobra o XP)
+  out.dust = r.winner === 'player' ? 40 : 15;
+  if (night.id === 'carneirinhos') out.dust *= 3;
+  if (night.id === 'calma') out.xp *= 2;
+  s.dust += out.dust;
   s.trophies += out.trophyDelta;
   s.bestTrophies = Math.max(s.bestTrophies, s.trophies);
   s.xp += out.xp;
@@ -281,3 +297,58 @@ export function applyMatch(s: SaveData, r: MatchReport): MatchRewards {
   s.daily.lampDamage += r.lampDamage;
   return out;
 }
+
+// ---------------- Noite do dia: um bônus diferente a cada dia ----------------
+
+export interface Night {
+  id: 'fadas' | 'carneirinhos' | 'estrelada' | 'lua' | 'pesadelo' | 'lucida' | 'calma';
+  name: string;
+  desc: string;
+}
+export const NIGHTS: Night[] = [
+  { id: 'fadas', name: 'Noite das Fadas', desc: 'Suas tropas voadoras com +15% de vida e dano' },
+  { id: 'carneirinhos', name: 'Noite dos Carneirinhos', desc: 'Poeira em triplo nas partidas' },
+  { id: 'estrelada', name: 'Noite Estrelada', desc: 'Seus feitiços com +20% de dano' },
+  { id: 'lua', name: 'Lua Cheia', desc: 'Travesseiros abrem na metade do tempo' },
+  { id: 'pesadelo', name: 'Noite do Pesadelo', desc: 'Suas cartas do Pesadelo com +10% de vida e dano' },
+  { id: 'lucida', name: 'Noite Lúcida', desc: 'Suas Lúcidas com +15% de vida e dano' },
+  { id: 'calma', name: 'Noite Calma', desc: 'XP em dobro nas partidas' },
+];
+export function tonight(): Night {
+  const d = new Date();
+  const day = Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000);
+  return NIGHTS[((day % 7) + 7) % 7];
+}
+function nightBuff(card: CardDef): CardDef {
+  const n = tonight();
+  const k =
+    n.id === 'fadas' && card.troop?.flying ? 1.15 : n.id === 'pesadelo' && card.layer === 'pesadelo' ? 1.1 : n.id === 'lucida' && card.layer === 'lucida' ? 1.15 : n.id === 'estrelada' && card.spell ? 1.2 : 1;
+  if (k === 1) return card;
+  return {
+    ...card,
+    troop: card.troop ? { ...card.troop, hp: Math.round(card.troop.hp * k), damage: Math.round(card.troop.damage * k) } : undefined,
+    spell: card.spell ? { ...card.spell, damage: Math.round(card.spell.damage * k) } : undefined,
+  };
+}
+/** horas de um travesseiro hoje (Lua Cheia corta pela metade) */
+export const pillowHours = (kind: PillowKind) => PILLOWS[kind].hours * (tonight().id === 'lua' ? 0.5 : 1);
+
+// ---------------- Expedições: cartas viajam pelos sonhos e voltam com prêmios ----------------
+
+export const EXP_HOURS = [1, 4, 8];
+export function expeditionReward(s: SaveData, cardId: string, hours: number): Reward {
+  const lv = s.cards[cardId]?.level ?? 1;
+  const dust = Math.round(hours * 45 * (1 + 0.1 * (lv - 1)) * (0.85 + Math.random() * 0.3));
+  const copies = hours + rnd(0, hours);
+  const gems = hours >= 8 ? rnd(2, 5) : hours >= 4 && Math.random() < 0.35 ? rnd(1, 2) : 0;
+  const shiny = !s.cards[cardId]?.shiny && Math.random() < hours / 160;
+  return { dust, gems, cards: [{ id: cardId, copies, shiny }] };
+}
+
+// ---------------- Chefão: o Rei Pesadelo ----------------
+
+export const BOSS_TIERS = [
+  { dmg: 2500, label: '150 Poeira', reward: { dust: 150, gems: 0, cards: [] } as Reward },
+  { dmg: 5500, label: 'Travesseiro de Plumas', pillow: 'plumas' as PillowKind },
+  { dmg: Infinity, label: 'Travesseiro Estrelado + 20 Gemas', pillow: 'estrelado' as PillowKind, gems: 20 },
+];

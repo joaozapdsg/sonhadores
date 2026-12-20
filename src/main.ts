@@ -4,8 +4,8 @@ import { installUiKit } from './pixel/uiKit';
 import { installAudioUnlock } from './audio/sound';
 import { STARTER_DECKS } from './data/decks';
 import { CARDS } from './data/cards';
-import { applyMatch, botDecks, playerDecks } from './game/economy';
-import { loadSave, writeSave } from './game/save';
+import { BOSS_TIERS, addPillow, applyMatch, applyReward, botDecks, playerDecks } from './game/economy';
+import { loadSave, today, writeSave } from './game/save';
 import { showApp, type AppNav, type Tab } from './ui/app';
 import { startBattle } from './ui/battleScreen';
 import { showOnboarding } from './ui/onboarding';
@@ -16,7 +16,7 @@ installUiKit();
 installAudioUnlock();
 const root = document.getElementById('app')!;
 
-const nav: AppNav = { play, tutorial };
+const nav: AppNav = { play, tutorial, boss };
 
 /** primeira batalha guiada (só o Sonho, contra um bot que obedece o roteiro) */
 function tutorial(): void {
@@ -41,6 +41,37 @@ function tutorial(): void {
       showApp(root, nav, 'jogar');
     },
     { tutorial: { look: s.look } },
+  );
+}
+
+/** Chefão: o Rei Pesadelo. Prêmio por faixa de dano, uma vez por dia */
+function boss(): void {
+  const s = loadSave();
+  startBattle(
+    root,
+    99,
+    false,
+    { player: playerDecks(s), enemy: STARTER_DECKS },
+    (result) => {
+      const save = loadSave();
+      const dmg = result.bossDamage ?? 0;
+      const killed = !!result.bossKilled;
+      const got: string[] = [];
+      if (save.boss.date !== today() || !save.boss.claimed) {
+        for (const t of BOSS_TIERS) {
+          if (!(killed || dmg >= t.dmg)) continue;
+          if (t.reward) applyReward(save, t.reward);
+          if (t.pillow && !addPillow(save, t.pillow)) save.gems += 10;
+          if (t.gems) save.gems += t.gems;
+          got.push(t.label);
+        }
+        save.boss = { date: today(), best: Math.max(dmg, save.boss.date === today() ? save.boss.best : 0), claimed: got.length > 0 };
+      }
+      writeSave(save);
+      showApp(root, nav, 'jogar', undefined, { damage: dmg, killed, rewards: got });
+    },
+    () => showApp(root, nav, 'jogar'),
+    { boss: true },
   );
 }
 
@@ -80,9 +111,20 @@ if (params.has('rico')) {
   params.delete('rico');
   history.replaceState(null, '', `${location.pathname}${params.toString() ? `?${params}` : ''}`);
 }
+// ?brilhante (teste): todas as cartas Brilhantes; ?voltar (teste): expedições terminam na hora
+if (params.has('brilhante') || params.has('voltar')) {
+  const s = loadSave();
+  if (params.has('brilhante')) for (const id of Object.keys(s.cards)) s.cards[id].shiny = true;
+  if (params.has('voltar')) s.expeditions = s.expeditions.map((e) => (e ? { ...e, endsAt: Date.now() - 1 } : e));
+  writeSave(s);
+  params.delete('brilhante');
+  params.delete('voltar');
+  history.replaceState(null, '', `${location.pathname}${params.toString() ? `?${params}` : ''}`);
+}
 const first = loadSave();
 if (params.has('sprites')) showSpriteSheet(root);
 else if (params.has('tutorial')) tutorial();
+else if (params.has('chefao')) boss();
 else if (params.has('resultado'))
   // prévia da tela de vitória (desenvolvimento)
   showApp(root, nav, 'jogar', {
@@ -98,7 +140,7 @@ else if (params.has('resultado'))
       lucidPlayed: 1,
       lampDamage: 4800,
     },
-    rewards: { trophyDelta: 30, xp: 20, levelUp: true, pillow: 'plumas', pillowLost: false },
+    rewards: { trophyDelta: 30, xp: 20, dust: 40, levelUp: true, pillow: 'plumas', pillowLost: false },
   });
 else if (params.has('arena')) play(Number(params.get('arena')) || 1, params.has('demo'));
 else if (!first.profileDone || params.has('novo')) {

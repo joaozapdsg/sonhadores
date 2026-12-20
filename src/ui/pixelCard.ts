@@ -82,6 +82,8 @@ export interface PixelCardOptions {
   interactive?: boolean;
   /** nível da carta (muda moldura e forma) */
   level?: number;
+  /** versão Brilhante */
+  shiny?: boolean;
 }
 
 export function pixelCard(card: CardDef, opts: PixelCardOptions = {}): HTMLElement {
@@ -90,7 +92,8 @@ export function pixelCard(card: CardDef, opts: PixelCardOptions = {}): HTMLEleme
   const tier = tierOf(lv);
   const mul = levelMul(card, lv);
   const up = (n: number) => Math.round(n * mul);
-  const fc = renderFrontV2(card, (opts.number ?? 1) + 3, tier);
+  const shiny = opts.shiny ?? !!card.shiny;
+  const fc = renderFrontV2(card, (opts.number ?? 1) + 3, tier, shiny);
   fc.className = 'pc-canvas';
   const long = card.name.length > 14 ? ' long' : '';
   front.append(
@@ -131,15 +134,15 @@ export function pixelCard(card: CardDef, opts: PixelCardOptions = {}): HTMLEleme
 }
 
 /** carta compacta da mão (arte grande + custo). Tamanho: 44×58 × --m */
-export function pixelMini(card: CardDef, level = card.level ?? 1): HTMLElement {
+export function pixelMini(card: CardDef, level = card.level ?? 1, shiny = !!card.shiny): HTMLElement {
   const tier = tierOf(level);
   const mul = levelMul(card, level);
-  const c = renderMiniV2(card, tier);
+  const c = renderMiniV2(card, tier, shiny);
   c.className = 'pm-canvas';
   const cost = h('div', 'pm-cost outline-px', String(card.cost));
   const value = Math.round((card.troop ? card.troop.hp * card.troop.count : (card.spell?.damage ?? 0)) * mul);
   const hp = h('div', 'pm-hp outline-px', String(value));
-  const el = h('div', `pmini ${card.rarity} ${card.layer} t${tier}`, [c, cost, hp]);
+  const el = h('div', `pmini ${card.rarity} ${card.layer} t${tier} ${shiny ? 'shiny' : ''}`, [c, cost, hp]);
   el.style.setProperty('--mask', `url(${c.toDataURL()})`);
   return el;
 }
